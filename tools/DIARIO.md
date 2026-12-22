@@ -174,7 +174,9 @@ melhorar velocidade e qualidade; procurar bugs; refazer o visual.
 - `Field`: o teclado parou de perguntar o texto ao aplicativo a cada tecla.
 - Visual refeito com os temas, as fontes e os ícones do FG Launcher; teclas num Canvas só; TalkBack.
 - Repositório: ramo `main`, README, site em `docs/`, workflows separados, lançamento com conferência do certificado.
-- Teste no emulador com a versão de publicação e os modelos reais.
+- Teste no emulador com a versão de publicação e os modelos reais. Achou, antes de publicar: o ditado parava no primeiro
+  quadro de áudio (`copyOfRange` além do fim), o teclado abria embaixo da barra de navegação e pulava na primeira letra, e o
+  fundo não chegava à borda com o celular deitado.
+- Aviso de que o projeto não aceita colaboradores externos (pedido do dono para todos os repositórios).
 
 **Bugs corrigidos:** lista em CHANGELOG.md, 2.0.0.
-

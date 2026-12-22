@@ -97,6 +97,8 @@ O contêiner do Claude não alcança o Android SDK nem o Maven: **quem compila �
 - `.github/workflows/emulador.yml` (ramos `emulador/**`): instala a versão de ensaio (igual à publicada, com R8) num celular
   emulado x86_64 e usa o teclado de verdade: digita, dita `files/ditado.wav` no lugar do microfone, revisa e roda o teste
   de velocidade com os modelos reais (`tools/emulador.py`).
+  Leia o resumo com as linhas CERTO e ERRADO no fim do registro. **Rode antes de publicar**: em 2026-12 ele achou uma falha que
+  derrubava todo ditado e que nenhum teste de unidade via.
 - `.github/workflows/bancada.yml` (ramos `bancada/<parte>`): mede modelos num servidor ARM (`bancada/roteiro.sh`).
   Mudou `assets/prompts/revisao.txt` ou `SpokenForms`? Rode `bancada/final` e leia as respostas.
 - Lógica pura dá para testar aqui com `kotlinc` (pelo npm ou GitHub) e um JUnit de mentira.
@@ -162,6 +164,8 @@ Organizações aceitas: ggerganov, ggml-org, unsloth, Qwen, google, openai (`Mod
   as alternativas ficam na barra; apagar logo depois remove a palavra. Desligado em campos de senha.
 - Temas: `ui/theme/FgTheme.kt`, gerado das paletas do FG Launcher, vale para o teclado e para o app. `ThemeContrastTest`
   reprova qualquer par de cores abaixo do WCAG (texto 4,5:1, ícones 3:1).
+- As bordas do teclado (barra de navegação, furo da câmera) vêm de `TecladoIme.readEdges`, não do `WindowInsets` do Compose:
+  ele segura as bordas enquanto a janela entra, e o teclado abria por baixo da barra e pulava na primeira letra.
 - Ferramentas de IA nunca alteram o texto direto: o resultado vai para `ToolResult`/painel de prévia
   (substituir, inserir abaixo, copiar, descartar). Ferramentas de resposta usam só a mensagem que o
   usuário copiou (`clipboard.recent()`), nunca leem outros apps.

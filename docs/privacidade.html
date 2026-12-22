@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Privacidade do Teclado do Fernando Godinho</title>
+<meta name="description" content="O que o teclado acessa, para quê e com quem ele conversa na internet.">
+<meta name="theme-color" content="#1c0f08">
+<link rel="icon" href="assets/marca.svg" type="image/svg+xml">
+<link rel="stylesheet" href="estilo.css">
+<script src="temas.js"></script>
+</head>
+<body>
+<header>
+  <a class="marca" href="./"><svg viewBox="0 0 74 74" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="7.6" stroke-linecap="round"><path d="M7 28.500v10M22 19.500v28M37 11v45M52 19.500v28M67 28.500v10M18.500 69h37"/></g></svg><span>Teclado do Fernando Godinho</span></a>
+  <nav aria-label="Seções"><a href="./#recursos">Recursos</a><a href="./#instalar">Instalar</a><a href="https://github.com/maisumfernando/C-">Código</a></nav>
+</header>
+<main class="texto">
+<h1>Privacidade</h1>
+<p>Um teclado vê tudo o que você escreve. Por isso este não envia nada do que você digita ou dita, não tem conta, não mostra anúncios e não coleta estatísticas. Não existe servidor do projeto: não há para onde mandar.</p>
+<h2>A sua voz e o seu texto</h2>
+<p>O áudio existe só na memória, enquanto você dita, e é apagado em seguida. A transcrição e a revisão acontecem no processador do celular. O texto vai para o campo onde você está escrevendo e não fica guardado. Se você sair do campo no meio de um ditado, ele espera na memória por até trinta minutos, para você inserir ou descartar.</p>
+<h2>O que fica no celular</h2>
+<dl class="lista">
+<div><dt>Vocabulário e palavras aprendidas</dt><dd>Os termos que você cadastrou e as palavras que manteve quando o teclado sugeria outra. Dá para apagar uma por uma. Nada é aprendido em campos de senha nem em abas anônimas.</dd></div>
+<div><dt>Respostas salvas</dt><dd>Os textos que você criou. As marcadas como protegidas pedem dois toques.</dd></div>
+<div><dt>Área de transferência</dt><dd>Só na memória, por até uma hora, exceto o que você fixar. O que outros aplicativos marcam como senha é ignorado.</dd></div>
+<div><dt>Ajustes, modelos e resultado do teste de velocidade</dt><dd>Ficam na pasta privada do aplicativo, fora do backup do Android.</dd></div>
+</dl>
+<h2>Com quem ele conversa na internet</h2>
+<p>Como em qualquer site, quem recebe a conexão vê o endereço IP. Estas são todas as conexões:</p>
+<dl class="lista">
+<div><dt>Hugging Face</dt><dd>Download dos modelos de IA, quando você pede. Cada arquivo é conferido por SHA-256 antes do uso.</dd></div>
+<div><dt>GitHub</dt><dd>De tempos em tempos, para saber se há versão ou modelo novo. Desliga em Privacidade e sobre. Nada é baixado sem você tocar.</dd></div>
+<div><dt>A sua TV</dt><dd>Só se você usar "Digitar na TV". O texto dessa tela vai direto para a TV, pelo Wi-Fi de casa. Em TVs antigas e nas Roku, o fabricante não usa criptografia nessa conversa.</dd></div>
+</dl>
+<h2>O que cada permissão libera</h2>
+<dl class="lista">
+<div><dt>Microfone</dt><dd>Ditado. Abre quando você toca em Ditar e fecha quando você conclui, cancela ou fecha o teclado.</dd></div>
+<div><dt>Internet</dt><dd>As conexões listadas acima. O código do teclado em si não acessa a rede.</dd></div>
+<div><dt>Notificações</dt><dd>Progresso dos downloads e aviso de versão nova.</dd></div>
+</dl>
+<h2>Como conferir</h2>
+<p>O <a href="https://github.com/maisumfernando/C-">código é aberto</a>, e o APK é compilado a partir dele pelo GitHub. O arquivo <a href="https://github.com/maisumfernando/C-/blob/main/SECURITY.md">SECURITY.md</a> descreve cada proteção e explica como avisar sobre uma falha.</p>
+</main>
+<footer><p>Teclado do Fernando Godinho. Última revisão em dezembro de 2026.</p></footer>
+<script src="tema-salvo.js"></script>
+</body>
+</html>

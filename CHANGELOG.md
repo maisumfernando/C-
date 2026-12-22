@@ -1,9 +1,40 @@
 # Novidades
 
-O formato segue versões semânticas: 1.0.1 para correções, 1.1.0 para recursos novos, 2.0.0 para grandes mudanças.
-Cada seção abaixo vira a lista de "Novidades" no site e na página de versões.
+## 2.0.0, 2026-12-22
 
-## 1.2.0 — 2026-11-03
+O ditado ficou muito mais rápido e o teclado ganhou outra cara. Instala por cima da versão anterior, sem perder nada.
+
+**Ditado**
+
+- As palavras aparecem enquanto você fala. O novo modelo de voz, o Parakeet v3, transcreve cerca de trinta vezes mais rápido que o Whisper Turbo.
+- Em textos longos, as primeiras frases são revisadas antes de você terminar.
+- O microfone abre no toque, antes de qualquer carregamento: a primeira palavra não se perde mais.
+- Números, dinheiro, horários, datas e porcentagens saem escritos do jeito certo, por regras exatas. O mesmo vale para "novo parágrafo", "vírgula" e para as correções no meio da frase.
+
+**Revisão por IA**
+
+- As instruções da IA, que levavam meio minuto para carregar, ficam salvas e voltam na hora.
+- O Gemma 4 ganhou um arquivo menor e melhor e um acelerador que adivinha as próximas palavras.
+- A IA não traduz mais o que foi ditado em inglês e não obedece mais a pedidos que façam parte do texto.
+- As ferramentas de IA mostram o texto enquanto ele é escrito, com botão para parar.
+
+**Aparência**
+
+- Os quinze temas do FG Launcher, claros e escuros, mais um neutro e um de alto contraste.
+- Teclas, painéis, emojis e todas as telas do aplicativo foram refeitos.
+
+**Correções**
+
+- Cancelar um ditado ou uma ferramenta agora para a IA de verdade. Antes ela continuava trabalhando em segundo plano.
+- Se você fecha o teclado ou troca de aplicativo no meio, o ditado não se perde nem cai no campo errado: fica guardado na barra, a um toque.
+- Os modelos não são mais descarregados durante o ditado.
+- Digitar rápido em aplicativos lentos não trava mais: o teclado parou de perguntar ao aplicativo o texto do campo a cada tecla.
+- A correção automática também funciona antes de vírgula, ponto e quebra de linha, e não mexe em endereços.
+- Fim do espaço duplo depois de tocar numa sugestão.
+- Botões com texto cortado, barra piscando a cada palavra e teclado mudo no TalkBack.
+- O aviso de versão nova nunca funcionou, porque o endereço não existia. Agora ele consulta os lançamentos do GitHub.
+
+## 1.2.0, 2026-11-03
 - Digitação por deslize: deslize o dedo pelas letras e solte no fim da palavra. As outras opções aparecem na barra, e apagar logo em seguida remove a palavra inteira. Funciona com acentos e ç, aprende com o seu vocabulário e roda no celular.
 - Barra de espaço como trackpad: toque e segure o espaço e o teclado inteiro vira um trackpad para mover o cursor (com dois dedos, seleciona texto). O ditado fica só no botão do microfone.
 - Seis temas novos para o teclado (Grafite, Meia-noite, Sálvia, Areia, Lavanda e Alto contraste) e microfone em cor neutra no tema Clássico. Todas as cores passam por um teste automático de legibilidade.
@@ -16,14 +47,14 @@ Cada seção abaixo vira a lista de "Novidades" no site e na página de versões
 - Página “Apoie o projeto”, com a chave Pix para contribuições.
 - Correções: os painéis não fecham mais quando o app reinicia o campo; o texto ditado também passa pelo alerta de dados sensíveis.
 
-## 1.1.0 — 2026-11-03
+## 1.1.0, 2026-11-03
 - Teste de velocidade: mede cada modelo instalado no seu celular e mostra o tempo de espera de cada combinação de voz e revisão para mensagens de 15, 50 e 150 palavras, com a precisão do Whisper e um toque para usar a combinação escolhida.
 - O teclado começa na altura máxima (100%), ajustada ao tamanho da tela; dá para deixá-lo mais compacto nos ajustes.
 - Corrigido: no tema escuro, títulos do app apareciam em preto sobre fundo escuro.
 - Corrigido: ao soltar a barra de espaço, a mensagem “Ouvindo… solte para inserir” continuava na tecla enquanto o texto era preparado.
 - Site novo, com capturas de tela do teclado, e botão de download que sempre leva à versão mais recente.
 
-## 1.0.0 — 2026-11-03
+## 1.0.0, 2026-11-03
 - Primeira versão pública do Teclado do Fernando Godinho.
 - Ditado com Whisper e revisão por IA no próprio celular, em quatro estilos: norma-padrão, natural, mensagem ou sem IA.
 - Segurar a barra de espaço para falar e soltar para inserir, com prévia ao vivo.

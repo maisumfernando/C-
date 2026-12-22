@@ -39,7 +39,6 @@
 
         <activity
             android:name=".ui.MainActivity"
-            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">

@@ -262,9 +262,24 @@ def speed_test():
     for r in ("models", "keyboard", "dictation", "about", "support"): open_app(r); screen(f"4-{r}", 2)
 
 
+def download_test():
+    """O caminho de quem instala pela primeira vez: apaga tudo e baixa os modelos recomendados pelo aplicativo."""
+    sh(f"am force-stop {P}; rm -rf {D}/models/*"); time.sleep(2); open_app("models"); screen("50-sem-modelos", 3)
+    n = next((a["text"] for a, _ in nodes() if re.match(r"Baixar [\d,]+ GB", a.get("text", ""))), None)
+    if not n: say("ERRADO não achei o botão de baixar os recomendados"); fail(); return
+    t0 = time.time(); press(n, 6); screen("51-baixando", 0); want = 3
+    while time.time() - t0 < 1200:
+        done = sh(f"ls {D}/models | grep -c verified")
+        if done == str(want): break
+        time.sleep(5)
+    screen("52-baixados", 1); say(f"baixou em {time.time() - t0:.0f} s:", sh(f"ls -la {D}/models"))
+    check("modelos baixados e conferidos", str(want), sh(f"ls {D}/models | grep -c verified"))
+    say("registro:", sh("logcat -d -s ModelDownload:W ModelRepository:W WM-WorkerWrapper:W")[-2500:])
+
+
 def main():
     setup()
-    for part in (type_test, dictation_test, real_microphone_test, speed_test):
+    for part in (type_test, dictation_test, real_microphone_test, speed_test, download_test):
         try: part()
         except Exception as e: say(f"ERRADO {part.__name__} parou: {e!r}"); fail(); screen(f"erro-{part.__name__}", 0)
     say("registro:", sh("logcat -d -s DictationSession:W EngineManager:W TextPolisher:W teclado:I TecladoNative:I AndroidRuntime:E")[-5000:])

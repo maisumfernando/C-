@@ -13,7 +13,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -186,7 +185,9 @@ private fun Toolbar(controller: KeyboardController, haptics: Boolean) {
         Modifier.fillMaxWidth().height(ToolbarHeight).padding(start = 5.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (bar == Bar.TOOLS || bar == Bar.SUGGESTIONS) {
+        // While typing, a button switches between the suggestions and the tools.
+        val switches = bar == Bar.SUGGESTIONS || bar == Bar.TOOLS && controller.suggestions.isNotEmpty()
+        if (switches) {
             IconKey(if (controller.toolsOpen) Ic.left else Ic.grid, if (controller.toolsOpen) "Esconder ferramentas" else "Ferramentas", size = 38.dp) { controller.toggleTools() }
         }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
@@ -223,28 +224,31 @@ private fun Toolbar(controller: KeyboardController, haptics: Boolean) {
         }
         val panel = controller.panel
         if (panel == Panel.KEYBOARD || panel == Panel.DICTATION || controller.dictation != null) {
-            MicButton(controller, haptics, wide = bar == Bar.TOOLS)
+            MicButton(controller, haptics, wide = bar == Bar.TOOLS && !switches)
         }
     }
 }
 
 @Composable
 private fun ToolButtons(controller: KeyboardController) {
-    // Scrolls sideways on narrow phones instead of squeezing the icons.
-    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-        IconKey(Ic.sparkle, "Ferramentas de IA") { controller.openWritingTools() }
-        IconKey(Ic.clipboard, "Área de transferência") { controller.showPanel(Panel.CLIPBOARD) }
-        IconKey(Ic.bookmark, "Respostas salvas") { controller.showPanel(Panel.SNIPPETS) }
-        IconKey(Ic.compose, "Escrever em tela cheia") { controller.openComposer() }
-        IconKey(
-            if (controller.privateField) Ic.incognitoOn else Ic.incognito,
-            if (controller.privateField) "Modo privado ligado" else "Ligar modo privado",
-            active = controller.privateField,
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val each = Modifier.weight(1f)
+        ToolButton(each, Ic.sparkle, "Ferramentas de IA") { controller.openWritingTools() }
+        ToolButton(each, Ic.clipboard, "Área de transferência") { controller.showPanel(Panel.CLIPBOARD) }
+        ToolButton(each, Ic.bookmark, "Respostas salvas") { controller.showPanel(Panel.SNIPPETS) }
+        ToolButton(each, Ic.compose, "Escrever em tela cheia") { controller.openComposer() }
+        ToolButton(
+            each, if (controller.privateField) Ic.incognitoOn else Ic.incognito,
+            if (controller.privateField) "Modo privado ligado" else "Ligar modo privado", active = controller.privateField,
         ) { controller.togglePrivateMode() }
-        IconKey(Ic.oneHand, "Usar com uma mão") { controller.toggleOneHanded() }
-        IconKey(Ic.gear, "Configurações") { controller.openApp() }
-        IconKey(Ic.hide, "Fechar teclado") { controller.hideKeyboard() }
+        ToolButton(each, Ic.oneHand, "Usar com uma mão") { controller.toggleOneHanded() }
+        ToolButton(each, Ic.gear, "Configurações") { controller.openApp() }
     }
+}
+
+@Composable
+private fun ToolButton(modifier: Modifier, icon: ImageVector, description: String, active: Boolean = false, onClick: () -> Unit) {
+    Box(modifier, contentAlignment = Alignment.Center) { IconKey(icon, description, active = active, size = 40.dp, onClick = onClick) }
 }
 
 /** Up to three words. The one in the middle is what the space bar will write. */
@@ -332,6 +336,8 @@ private fun MicButton(controller: KeyboardController, haptics: Boolean, wide: Bo
     val listening = phase == DictationPhase.LISTENING || phase == DictationPhase.STARTING
     val busy = phase == DictationPhase.FINISHING || phase == DictationPhase.POLISHING
     val active = listening || busy
+    // Finished: the decision is in the panel below.
+    if (phase == DictationPhase.DONE || phase == DictationPhase.ERROR) return
     Row(
         Modifier
             .padding(start = 6.dp)

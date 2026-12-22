@@ -64,7 +64,7 @@ import com.fernandogodinho.teclado.ui.components.SettingsGroup
 @Composable
 fun AppLogo(size: Int = 64) {
     Box(
-        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.27f).dp)).background(Brush.radialGradient(listOf(Color(0xFF4A2C1A), Color(0xFF1C0F08)))),
+        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.27f).dp)).background(Brush.radialGradient(listOf(Color(0xFF5A3721), Color(0xFF2A170C)))),
         contentAlignment = Alignment.Center,
     ) {
         Image(painterResource(R.drawable.marca), null, modifier = Modifier.size((size * 0.52f).dp))
@@ -218,9 +218,9 @@ fun HomeScreen(
             Gap(16)
             ActionCard(
                 "Versão ${updates.appRelease?.versionName} disponível",
-                updates.appRelease?.notes?.ifBlank { null } ?: "Baixe pelo site oficial.",
-                "Abrir o site", icon = Ic.download,
-            ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ProjectInfo.WEBSITE))) }
+                updates.appRelease?.notes?.ifBlank { null } ?: "Instala por cima desta, sem perder nada.",
+                "Baixar", icon = Ic.download,
+            ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ProjectInfo.DOWNLOAD_PAGE))) }
         } else if (setup.complete && updates.modelUpdates.isNotEmpty()) {
             Gap(16)
             ActionCard(

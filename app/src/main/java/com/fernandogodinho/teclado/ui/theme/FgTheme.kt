@@ -103,7 +103,7 @@ enum class FgTheme(val label: String, val note: String, val night: Tones, val da
     CONTRASTE(
         "Alto contraste", "Para enxergar melhor",
         Tones(true, Color(0xFF000000), Color(0xFF141414), Color(0xFF262626), Color(0xFF8C8C8C), Color(0xFFFFFFFF), Color(0xFFE6E6E6), Color(0xFFFFD60A), Color(0xFF000000), Color(0xFF6FE7FF), Color(0xFF000000), Color(0xFF5C4D00)),
-        Tones(false, Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFE4E4E4), Color(0xFF5C5C5C), Color(0xFF000000), Color(0xFF2E2E2E), Color(0xFF0033A0), Color(0xFFFFFFFF), Color(0xFF7A0060), Color(0xFFE0E0E0), Color(0xFFA9C0FF)),
+        Tones(false, Color(0xFFDEDEDE), Color(0xFFFFFFFF), Color(0xFFC4C4C4), Color(0xFF5C5C5C), Color(0xFF000000), Color(0xFF262626), Color(0xFF0033A0), Color(0xFFFFFFFF), Color(0xFF7A0060), Color(0xFFCFCFCF), Color(0xFF7F9FF5)),
     ),
     ;
 

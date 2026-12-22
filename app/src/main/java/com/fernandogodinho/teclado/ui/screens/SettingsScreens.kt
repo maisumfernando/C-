@@ -73,6 +73,7 @@ import com.fernandogodinho.teclado.R
 import com.fernandogodinho.teclado.core.DictationLanguage
 import com.fernandogodinho.teclado.core.MIN_KEYBOARD_HEIGHT
 import com.fernandogodinho.teclado.core.PolishStyle
+import com.fernandogodinho.teclado.core.ProjectInfo
 import com.fernandogodinho.teclado.core.OneHandedMode
 import com.fernandogodinho.teclado.core.ThemeMode
 import com.fernandogodinho.teclado.engine.NativeBridge
@@ -112,7 +113,7 @@ fun DictationSettingsScreen(onBack: () -> Unit) {
     val s by app.settings.settings.collectAsState()
     val repo = app.settings
     SettingsPage("Ditado", onBack) {
-        SectionTitle("Estilo da revisão")
+        SectionTitle("Estilo da revisão", first = true)
         SettingsGroup {
             PolishStyle.entries.forEach { style ->
                 RadioRow(style.label, style.description, selected = s.polishStyle == style) { repo.setPolishStyle(style) }
@@ -368,7 +369,7 @@ fun AboutScreen(onBack: () -> Unit) {
         SettingsGroup {
             SwitchRow(
                 "Procurar atualizações",
-                "De tempos em tempos, no site oficial. Nada é baixado sem você tocar.",
+                "De tempos em tempos, no GitHub do projeto. Nada é baixado sem você tocar.",
                 st.checkUpdates,
             ) { app.settings.setCheckUpdates(it) }
         }
@@ -417,7 +418,7 @@ fun AboutScreen(onBack: () -> Unit) {
         Gap(12)
         TextButton(
             onClick = {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/maisumfernando/C-")))
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ProjectInfo.SOURCE_CODE)))
             },
             modifier = Modifier.align(Alignment.CenterHorizontally),
         ) { Text("Código-fonte no GitHub") }

@@ -1,19 +1,22 @@
 package com.fernandogodinho.teclado.core
 
-/** Public project locations. Update here if the GitHub repository is renamed. */
+/**
+ * Public project locations. All of them go through github.com, which keeps answering with a
+ * redirect if the repository is renamed one day.
+ */
 object ProjectInfo {
     const val GITHUB_OWNER = "maisumfernando"
-    const val GITHUB_REPO = "C-"
-    const val PAGES_HOST = "$GITHUB_OWNER.github.io"
-    const val WEBSITE = "https://$PAGES_HOST/$GITHUB_REPO/"
-    const val SOURCE_CODE = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
+    const val SOURCE_CODE = "https://github.com/$GITHUB_OWNER/C-"
 
-    /** Model catalog published with the website (validated and size-limited on download). */
-    const val CATALOG_URL = "${WEBSITE}catalog/models.json"
+    /** Page of the newest version, with the APK. */
+    const val DOWNLOAD_PAGE = "$SOURCE_CODE/releases/latest"
+
+    /** Number and notes of the newest version, attached to each release. */
+    const val VERSION_URL = "$SOURCE_CODE/releases/latest/download/versao.json"
+
+    /** Models added after this version of the app was built (validated and size-limited). */
+    const val CATALOG_URL = "$SOURCE_CODE/raw/main/catalog/models.json"
 
     /** Pix key for voluntary contributions (shown in the app and on the website). */
     const val PIX_KEY = "fjgs@outlook.com"
-
-    /** Latest released app version, published with the website. */
-    const val VERSION_URL = "${WEBSITE}version.json"
 }

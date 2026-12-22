@@ -53,8 +53,8 @@ fun AppTopBar(title: String, onBack: (() -> Unit)?) {
 }
 
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = modifier.padding(start = 6.dp, top = 28.dp, bottom = 10.dp))
+fun SectionTitle(text: String, modifier: Modifier = Modifier, first: Boolean = false) {
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = modifier.padding(start = 6.dp, top = if (first) 6.dp else 28.dp, bottom = 10.dp))
 }
 
 /** A text that explains a section, under its title. */

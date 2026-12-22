@@ -1,0 +1,54 @@
+# Usa o teclado de verdade num celular emulado: digita, dita (com uma gravação no lugar do
+# microfone), revisa e roda o teste de velocidade, com os modelos reais. Guarda as telas.
+# Roda quando pedido ou nos ramos emulador/**.
+name: Testar no emulador
+on:
+  push:
+    branches: ['emulador/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: emulador-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  usar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - name: Plataforma do Android
+        run: |
+          S="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; yes | "$S" --licenses > /dev/null || true
+          "$S" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.31.6" "platform-tools" > /dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Compilar a versão de ensaio
+        run: ./gradlew --no-daemon -Pemulador=1 :app:assembleEnsaio
+      - name: Modelos
+        run: bash tools/emulador.sh modelos
+      - name: Usar o teclado
+        uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 7168M
+          heap-size: 512M
+          disk-size: 9000M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/emulador.sh usar
+      - name: Telas no registro
+        if: always()
+        run: cat telas/log.txt; pip install --quiet pillow && python3 tools/capturas_no_registro.py telas 76 640

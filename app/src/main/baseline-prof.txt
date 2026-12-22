@@ -1,0 +1,13 @@
+# O que roda quando o teclado abre e a cada tecla: compilado já na instalação, sem esperar o uso.
+HSPLcom/fernandogodinho/teclado/TecladoApp;->**(**)**
+HSPLcom/fernandogodinho/teclado/core/**->**(**)**
+HSPLcom/fernandogodinho/teclado/ime/**->**(**)**
+HSPLcom/fernandogodinho/teclado/dictation/**->**(**)**
+HSPLcom/fernandogodinho/teclado/engine/**->**(**)**
+HSPLcom/fernandogodinho/teclado/ui/theme/**->**(**)**
+Lcom/fernandogodinho/teclado/TecladoApp;
+Lcom/fernandogodinho/teclado/core/**;
+Lcom/fernandogodinho/teclado/ime/**;
+Lcom/fernandogodinho/teclado/dictation/**;
+Lcom/fernandogodinho/teclado/engine/**;
+Lcom/fernandogodinho/teclado/ui/theme/**;

@@ -1160,6 +1160,7 @@ private val graphemes = BreakIterator.getCharacterInstance()
         dictation = session
         panel = if (session != null) Panel.DICTATION else Panel.KEYBOARD
         this.suggestions = suggestions
+        toolsOpen = suggestions.isEmpty()
         this.shift = shift
     }
 

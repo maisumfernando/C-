@@ -4,24 +4,48 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+/** Where a dictation listens: the microphone or, in tests, a recording. */
+internal interface AudioSource {
+    /** False when another app is holding the microphone. */
+    fun start(): Boolean
+    /** Fills [frame] completely. Returns false when [keepGoing] turned false first; throws on errors. */
+    fun read(frame: FloatArray, keepGoing: () -> Boolean): Boolean
+    fun close()
+}
+
+/** Plays a 16-bit, 16 kHz mono WAV at the speed of real speech, then silence. Test builds only. */
+internal class RecordedVoice(file: File) : AudioSource {
+    private val pcm = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN).run { position(44); asShortBuffer() }
+    private var next = 0L
+    override fun start(): Boolean = true.also { next = System.nanoTime() }
+    override fun read(frame: FloatArray, keepGoing: () -> Boolean): Boolean {
+        next += frame.size * 1_000_000_000L / Recorder.RATE
+        ((next - System.nanoTime()) / 1_000_000).takeIf { it > 0 }?.let(Thread::sleep)
+        for (i in frame.indices) frame[i] = if (pcm.hasRemaining()) pcm.get() / 32768f else 0f
+        return keepGoing()
+    }
+    override fun close() = Unit
+}
+
 /** Opens the microphone at 16 kHz mono, trying the configurations phones support, best first. */
-internal class Recorder private constructor(private val record: AudioRecord) {
+internal class Recorder private constructor(private val record: AudioRecord) : AudioSource {
     private val isFloat = record.audioFormat == AudioFormat.ENCODING_PCM_FLOAT
     private val shorts = if (isFloat) ShortArray(0) else ShortArray(FRAME)
 
-    /** False when another app is holding the microphone. */
-    fun start(): Boolean {
+    override fun start(): Boolean {
         record.startRecording()
         return record.recordingState == AudioRecord.RECORDSTATE_RECORDING
     }
 
-    /** Fills [frame] completely. Returns false when [keepGoing] turned false first; throws on errors. */
-    fun read(frame: FloatArray, keepGoing: () -> Boolean): Boolean {
+    override fun read(frame: FloatArray, keepGoing: () -> Boolean): Boolean {
         var filled = 0
         while (filled < frame.size) {
             if (!keepGoing()) return false
@@ -38,7 +62,7 @@ internal class Recorder private constructor(private val record: AudioRecord) {
         return true
     }
 
-    fun close() {
+    override fun close() {
         runCatching { record.stop() }
         record.release()
     }
@@ -48,8 +72,10 @@ internal class Recorder private constructor(private val record: AudioRecord) {
         /** 32 ms, the window the voice detector works with. */
         const val FRAME = 512
 
+        /** [recording] replaces the microphone in test builds. */
         @SuppressLint("MissingPermission")
-        fun open(): Recorder? {
+        fun open(recording: File?): AudioSource? {
+            if (recording?.isFile == true) return RecordedVoice(recording)
             for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
                 for (encoding in intArrayOf(AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_16BIT)) {
                     val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, encoding)

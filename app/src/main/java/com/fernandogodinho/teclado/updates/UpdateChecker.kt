@@ -45,7 +45,7 @@ data class UpdateStatus(
 /**
  * Looks for newer models and app versions. It only *informs*: models are downloaded when the
  * user taps "Atualizar" (and verified by SHA-256), and the app is never installed silently;
- * the user is sent to the official website instead.
+ * the user is sent to the project's download page instead.
  */
 class UpdateChecker(private val app: TecladoApp) {
 
@@ -94,7 +94,7 @@ class UpdateChecker(private val app: TecladoApp) {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val text = when {
-            status.appUpdateAvailable -> "Versão ${status.appRelease?.versionName} disponível no site oficial."
+            status.appUpdateAvailable -> "Versão ${status.appRelease?.versionName} está disponível."
             else -> status.modelUpdates.joinToString { it.second.name } + " disponível."
         }
         val notification = NotificationCompat.Builder(app, TecladoApp.CHANNEL_UPDATES)
@@ -112,7 +112,7 @@ class UpdateChecker(private val app: TecladoApp) {
         private const val WORK_NAME = "update-check"
         private const val NOTIFICATION_ID = 42
 
-        /** Validates the small version document published with the website. */
+        /** Validates the small version document attached to each release. */
         fun parseRelease(json: String): AppRelease {
             val o = JSONObject(json)
             val name = o.getString("versionName")

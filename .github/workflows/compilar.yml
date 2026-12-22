@@ -128,10 +128,15 @@ jobs:
       - name: Criar o lançamento
         run: |
           python3 - <<'PY'
-          import os, re
+          import json, os, re
+          v = os.environ["V"]
           text = open("CHANGELOG.md", encoding="utf-8").read()
-          m = re.search(r"^## " + re.escape(os.environ["V"]) + r"\b.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
-          open("notas.md", "w", encoding="utf-8").write((m.group(1).strip() if m else "Nova versão.") + "\n")
+          m = re.search(r"^## " + re.escape(v) + r"\b.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
+          notes = m.group(1).strip() if m else "Nova versão."
+          open("notas.md", "w", encoding="utf-8").write(notes + "\n")
+          a, b, c = (int(x) for x in v.split("."))
+          # O que o aplicativo lê para saber se há versão nova: o primeiro parágrafo das notas.
+          json.dump({"versionName": v, "versionCode": a * 10000 + b * 100 + c, "notes": notes.split("\n\n")[0][:400]}, open("versao.json", "w", encoding="utf-8"), ensure_ascii=False)
           PY
-          gh release create "v$V" Teclado-do-Fernando-Godinho*.apk Teclado-do-Fernando-Godinho-*.sha256 --target "$GITHUB_SHA" --title "Teclado do Fernando Godinho $V" --notes-file notas.md --latest
+          gh release create "v$V" Teclado-do-Fernando-Godinho*.apk Teclado-do-Fernando-Godinho-*.sha256 versao.json --target "$GITHUB_SHA" --title "Teclado do Fernando Godinho $V" --notes-file notas.md --latest
           gh workflow run site.yml --ref main

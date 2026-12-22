@@ -60,6 +60,7 @@ import com.fernandogodinho.teclado.ui.theme.Ic
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 private val DictationPhase.listening get() = this == DictationPhase.LISTENING || this == DictationPhase.STARTING
 private val DictationPhase.working get() = this == DictationPhase.FINISHING || this == DictationPhase.POLISHING
@@ -258,7 +259,7 @@ private fun VoiceRibbon(levels: StateFlow<FloatArray>, phase: DictationPhase, sp
             for (s in 0..steps) {
                 val x = s / steps.toFloat()
                 val edge = sin(PI * x).toFloat().coerceAtLeast(0f)
-                val voice = 0.05f + level(x) * 0.95f
+                val voice = 0.06f + sqrt(level(x)) * 0.94f
                 val calm = 0.30f + 0.12f * sin(turn + layer)
                 val height = (voice * live + calm * (1f - live)) * edge * energy
                 val y = mid + sin(x * (9f + layer * 3.4f) + turn * (if (layer == 1) -1 else 1) + layer * 1.7f) * height * mid * (0.95f - layer * 0.22f)

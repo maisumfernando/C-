@@ -1,6 +1,7 @@
 package com.fernandogodinho.teclado.ime.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,7 +24,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -52,6 +60,16 @@ internal fun Modifier.touchable(shape: androidx.compose.ui.graphics.Shape, fill:
     val target = if (!pressed) fill else if (fill.alpha == 0f) colors.text.copy(alpha = 0.10f) else mix(fill, colors.text, 0.14f)
     val background by animateColorAsState(target, label = "toque")
     return clip(shape).background(background).clickable(source, indication = null, enabled = enabled, onClickLabel = label, role = Role.Button, onClick = onClick)
+}
+
+/** Rows that scroll sideways fade at the edge that hides something. */
+internal fun Modifier.fadingEdges(scroll: ScrollState, width: Dp = 22.dp): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val w = width.toPx()
+    if (scroll.value > 0) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), endX = w), blendMode = BlendMode.DstIn, size = Size(w, size.height))
+    if (scroll.canScrollForward) {
+        drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w), blendMode = BlendMode.DstIn, topLeft = Offset(size.width - w, 0f), size = Size(w, size.height))
+    }
 }
 
 /** An icon alone. The touch area is always comfortable, whatever the size of the drawing. */

@@ -50,6 +50,9 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -68,6 +71,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fernandogodinho.teclado.BuildConfig
 import com.fernandogodinho.teclado.core.AppSettings
 import com.fernandogodinho.teclado.ime.EnterKind
 import com.fernandogodinho.teclado.ime.Feedback
@@ -490,7 +494,7 @@ fun KeyGrid(
         }
         val faces = keyFaces(geometry, controller, rowHeight)
 
-        Canvas(Modifier.fillMaxSize().pointerInput(geometry) { with(tracker) { track() } }) {
+        Canvas(Modifier.fillMaxSize().then(if (BuildConfig.DEBUG) Modifier.onGloballyPositioned { tellTests(geometry, it) } else Modifier).pointerInput(geometry) { with(tracker) { track() } }) {
             val blank = controller.trackpadActive
             for (i in geometry.indices) drawKey(geometry[i], faces[i], geometry[i].depth, colors, blank, controller)
             drawTrail(tracker.trail, colors)
@@ -499,6 +503,12 @@ fun KeyGrid(
         Balloon(tracker, controller, colors, rowHeight)
         tracker.popup?.let { AlternatesView(it, controller, colors) }
     }
+}
+
+/** Test builds say where each key is, so that the emulator script can press them (tools/emulador.sh). */
+private fun tellTests(geometry: List<KeyGeo>, at: LayoutCoordinates) {
+    val o = at.positionOnScreen()
+    android.util.Log.w("TECLAS", geometry.joinToString(" ") { "${it.key.label.replace(" ", "espaço")}=${(o.x + it.rect.center.x).roundToInt()},${(o.y + it.rect.center.y).roundToInt()}" })
 }
 
 private fun touchExploration(view: View): Boolean =

@@ -31,7 +31,8 @@ android {
 
         ndk {
             // Modern Android phones are all 64-bit ARM; keeping a single ABI keeps the APK lean.
-            abiFilters += "arm64-v8a"
+            // The emulator test (tools/emulador.sh) builds for the runner's processor instead.
+            abiFilters += if (providers.gradleProperty("emulador").isPresent) "x86_64" else "arm64-v8a"
         }
 
         externalNativeBuild {
@@ -80,6 +81,14 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+        }
+        // The release build as it is published, shrunk by R8, that the emulator test can inspect.
+        create("ensaio") {
+            initWith(getByName("release"))
+            isDebuggable = true
+            applicationIdSuffix = ".ensaio"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
 

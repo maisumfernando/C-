@@ -10,7 +10,7 @@ import java.net.URL
  *
  * - HTTPS only (cleartext is also disabled by the network security config).
  * - Every hop, including redirects, must stay on an allowlisted host: Hugging Face for model
- *   files and GitHub for the update catalog. Nothing else can ever be contacted.
+ *   files and this project's GitHub for updates. Nothing else can ever be contacted.
  * - No cookies, no credentials, a generic User-Agent and nothing about the user in requests.
  * - Responses that are read into memory are capped in size.
  *
@@ -22,26 +22,31 @@ object SecureHttp {
     /** Hosts allowed to serve model files (Hugging Face and its CDN). */
     private val modelHosts = listOf("huggingface.co", "hf.co")
 
-    /** The project's own website (GitHub Pages) serves the update catalog and version info. */
-    private val catalogHosts = listOf(ProjectInfo.PAGES_HOST)
+    private fun isSafe(url: URL): Boolean = url.protocol == "https" && url.userInfo == null && (url.port == -1 || url.port == 443)
 
-    fun isAllowed(url: URL, allowedDomains: List<String>): Boolean {
-        if (url.protocol != "https") return false
-        if (url.userInfo != null) return false
-        if (url.port != -1 && url.port != 443) return false
-        val host = url.host.lowercase().trimEnd('.')
-        return allowedDomains.any { domain -> host == domain || host.endsWith(".$domain") }
+    private fun host(url: URL): String = url.host.lowercase().trimEnd('.')
+
+    private val models: (URL) -> Boolean = { url ->
+        isSafe(url) && host(url).let { h -> modelHosts.any { h == it || h.endsWith(".$it") } }
     }
 
-    fun isAllowedModelUrl(url: String): Boolean = runCatching { isAllowed(URL(url), modelHosts) }.getOrDefault(false)
+    /** The author's own repositories on github.com, and the servers where GitHub stores their files. */
+    private val project: (URL) -> Boolean = { url ->
+        isSafe(url) && host(url).let { h ->
+            h == "github.com" && url.path.startsWith("/${ProjectInfo.GITHUB_OWNER}/") && ".." !in url.path && "%2" !in url.path || h.endsWith(".githubusercontent.com")
+        }
+    }
+
+    fun isAllowedModelUrl(url: String): Boolean = runCatching { models(URL(url)) }.getOrDefault(false)
+    fun isAllowedProjectUrl(url: String): Boolean = runCatching { project(URL(url)) }.getOrDefault(false)
 
     /** Opens a GET request for a model file, following redirects only within the allowlist. */
     fun openModel(url: String, rangeStart: Long): HttpURLConnection =
-        open(url, modelHosts, rangeStart, accept = "application/octet-stream")
+        open(url, models, rangeStart, accept = "application/octet-stream")
 
-    /** Downloads a small text document (e.g. JSON) from the catalog hosts. */
+    /** Downloads a small text document (e.g. JSON) from the project's repository. */
     fun fetchText(url: String, maxBytes: Int): String {
-        val c = open(url, catalogHosts, 0, accept = "application/json")
+        val c = open(url, project, 0, accept = "application/json")
         try {
             if (c.responseCode != HttpURLConnection.HTTP_OK) throw IOException("HTTP ${c.responseCode}")
             val declared = c.contentLengthLong
@@ -62,10 +67,10 @@ object SecureHttp {
         }
     }
 
-    private fun open(url: String, allowed: List<String>, rangeStart: Long, accept: String): HttpURLConnection {
+    private fun open(url: String, allowed: (URL) -> Boolean, rangeStart: Long, accept: String): HttpURLConnection {
         var current = URL(url)
         repeat(MAX_REDIRECTS) {
-            if (!isAllowed(current, allowed)) throw SecurityException("Destino não permitido: ${current.host}")
+            if (!allowed(current)) throw SecurityException("Destino não permitido: ${current.host}")
             val c = (current.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 useCaches = false

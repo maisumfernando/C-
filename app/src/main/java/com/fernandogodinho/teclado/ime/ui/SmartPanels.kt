@@ -53,8 +53,9 @@ import com.fernandogodinho.teclado.ui.theme.Ic
 /** Calculator results, conversions, saved replies, reminders and e-mail domains, one tap each. */
 @Composable
 fun SmartChipRow(chips: List<SmartChip>) {
+    val scroll = rememberScrollState()
     Row(
-        Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(start = 6.dp),
+        Modifier.fillMaxSize().fadingEdges(scroll).horizontalScroll(scroll).padding(start = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

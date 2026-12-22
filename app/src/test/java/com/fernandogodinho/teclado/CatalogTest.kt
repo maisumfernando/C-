@@ -61,6 +61,12 @@ class CatalogTest {
         assertFalse(SecureHttp.isAllowedModelUrl("https://huggingface.co.evil.com/x"))
         assertFalse(SecureHttp.isAllowedModelUrl("https://evilhuggingface.co/x"))
         assertFalse(SecureHttp.isAllowedModelUrl("https://user@huggingface.co/x"))
+        assertTrue(SecureHttp.isAllowedProjectUrl(com.fernandogodinho.teclado.core.ProjectInfo.VERSION_URL))
+        assertTrue(SecureHttp.isAllowedProjectUrl(com.fernandogodinho.teclado.core.ProjectInfo.CATALOG_URL))
+        assertTrue(SecureHttp.isAllowedProjectUrl("https://release-assets.githubusercontent.com/github-production-release-asset/1/x"))
+        assertFalse(SecureHttp.isAllowedProjectUrl("https://github.com/outra-pessoa/C-/raw/main/catalog/models.json"))
+        assertFalse(SecureHttp.isAllowedProjectUrl("https://github.com.evil.com/maisumfernando/x"))
+        assertFalse(SecureHttp.isAllowedProjectUrl("https://github.com/maisumfernando/../outra/x"))
     }
 
     @Test

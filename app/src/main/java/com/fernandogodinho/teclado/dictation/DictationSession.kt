@@ -3,6 +3,7 @@ package com.fernandogodinho.teclado.dictation
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.fernandogodinho.teclado.BuildConfig
 import com.fernandogodinho.teclado.TecladoApp
 import com.fernandogodinho.teclado.core.DictationLanguage
 import com.fernandogodinho.teclado.core.PolishStyle
@@ -32,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 
 enum class DictationPhase { STARTING, LISTENING, FINISHING, POLISHING, DONE, ERROR, CANCELLED }
 
@@ -180,7 +182,7 @@ class DictationSession(
 
     private fun recordLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-        val recorder = Recorder.open() ?: return fail("Não foi possível acessar o microfone")
+        val recorder = Recorder.open(if (BuildConfig.DEBUG) File(app.filesDir, "ditado.wav") else null) ?: return fail("Não foi possível acessar o microfone")
         // The microphone opens first: the first word must not be lost while things load.
         val live = engines.selectedSpeechModel()?.let { it.family == SpeechFamily.PARAKEET } ?: false
         segmenter = Segmenter(live = live, cutOnPauses = settings.pauseToTranscribe) { segments.trySend(it) }

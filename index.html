@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Teclado do Fernando Godinho: fale e o texto sai pronto</title>
+<meta name="description" content="Teclado gratuito e de código aberto para Android que escreve o que você fala e revisa o português no próprio celular, sem internet.">
+<meta name="theme-color" content="#1c0f08">
+<link rel="icon" href="assets/marca.svg" type="image/svg+xml">
+<link rel="canonical" href="https://maisumfernando.github.io/fg-teclado/">
+<meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="Fale. O texto sai pronto.">
+<meta property="og:description" content="Teclado gratuito para Android que escreve o que você fala e revisa o português no próprio celular.">
+<meta property="og:url" content="https://maisumfernando.github.io/fg-teclado/"><meta property="og:image" content="https://maisumfernando.github.io/fg-teclado/assets/capa.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="assets/fontes/red-hat-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="estilo.css">
+<script src="temas.js"></script>
+</head>
+<body>
+<a class="pular" href="#instalar">Pular para a instalação</a>
+<canvas id="crema" aria-hidden="true"></canvas>
+<header>
+  <a class="marca" href="#topo"><svg viewBox="0 0 74 74" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="7.6" stroke-linecap="round"><path d="M7 28.500v10M22 19.500v28M37 11v45M52 19.500v28M67 28.500v10M18.500 69h37"/></g></svg><span>Teclado do Fernando Godinho</span></a>
+  <nav aria-label="Seções"><a href="#recursos">Recursos</a><a href="#instalar">Instalar</a><a href="https://github.com/maisumfernando/fg-teclado">Código</a></nav>
+</header>
+
+<main id="topo">
+<section class="abre">
+  <div class="fala">
+    <h1>Fale. O texto sai pronto.</h1>
+    <p>Um teclado para Android que escreve enquanto você fala e entrega o português revisado, com crase, vírgula e sem "né". A inteligência artificial roda no próprio celular: funciona sem internet, e a sua voz não vai para lugar nenhum.</p>
+    <p class="acoes"><a class="botao" href="https://github.com/maisumfernando/fg-teclado/releases/latest/download/Teclado-do-Fernando-Godinho.apk">Baixar o APK</a><a class="botao leve" href="#instalar">Como instalar</a></p>
+  </div>
+  <div>
+    <div class="celular" role="group" aria-label="Demonstração do teclado">
+      <div class="visor">
+        <div class="conversa" id="conversa"></div>
+        <div class="campo" id="campo" aria-live="polite"></div>
+        <div class="teclado" id="teclado"></div>
+      </div>
+    </div>
+    <p class="legenda">Digite aqui ou toque em Ditar. No site é uma encenação; no celular é de verdade.</p>
+  </div>
+</section>
+
+<section class="temas" aria-labelledby="t-temas">
+  <h2 id="t-temas">Quinze temas. Escolha um e o site muda junto.</h2>
+  <div class="paletas" id="paletas" role="listbox" aria-label="Temas"></div>
+  <p class="nota"><span id="tema-nota"></span> <button id="modo" class="fio">Ver no modo claro</button></p>
+</section>
+
+<section id="recursos">
+  <article class="dois">
+    <div><h2>Você fala do seu jeito. Ele escreve como se deve.</h2><p>As hesitações e as repetições somem. Se você mudar de ideia no meio da frase, fica só a última versão. Números, valores e horários saem com algarismos.</p><p>São três estilos de revisão: norma-padrão, natural e mensagem. Ele também pode escolher sozinho, conforme o aplicativo.</p></div>
+    <ul class="antes">
+      <li><q>o valor total ficou em mil duzentos e cinquenta reais, não, desculpa, mil trezentos e cinquenta reais em três vezes sem juros</q><b>O valor total ficou em R$ 1.350,00 em três vezes sem juros.</b></li>
+      <li><q>eu fui a farmácia as três horas e entreguei a receita a atendente mas ela disse que só chega na segunda</q><b>Fui à farmácia às 3h e entreguei a receita à atendente, mas ela disse que só chega na segunda-feira.</b></li>
+      <li><q>hey Sarah, um, just wanted to let you know that the, the package arrived this morning</q><b>Hey Sarah, I just wanted to let you know that the package arrived this morning.</b></li>
+    </ul>
+  </article>
+
+  <article class="dois">
+    <table class="tempos"><thead><tr><th scope="col"></th><th scope="col">Versão 1.2</th><th scope="col">Versão 2.0</th></tr></thead><tbody>
+      <tr><td>Transcrever um minuto de fala</td><td class="era">96 s</td><td class="agora">3 s</td></tr>
+      <tr><td>Revisar um ditado comum</td><td class="era">3,0 s</td><td class="agora">1,3 s</td></tr>
+      <tr><td>Preparar a revisão</td><td class="era">35 s</td><td class="agora">0,02 s</td></tr>
+    </tbody></table>
+    <div><h2>Trinta vezes mais rápido para ouvir</h2><p>A versão 2.0 trocou o modelo de voz e refez o motor. As palavras aparecem enquanto você fala, e nos textos longos a revisão começa antes de você terminar.</p><p class="miudo">Medido em um servidor ARM com quatro núcleos, cada versão com os modelos que ela recomendava. No seu celular os tempos mudam: o teste de velocidade do aplicativo mede e escolhe o melhor ajuste para o processador dele.</p></div>
+  </article>
+
+  <article class="larga">
+    <figure><img src="assets/telas/ferramentas.webp" width="1200" height="840" alt="Painel de ferramentas de IA: revisar, mais claro, mais curto, virar e-mail e outras" loading="lazy"></figure>
+    <div><h2>Já escreveu? Ele melhora</h2><p>Selecione um trecho e peça: mais formal, mais curto, em tópicos, virar e-mail, traduzir. Ou diga com as suas palavras o que fazer com o texto.</p><p>O resultado aparece antes, ao lado do original, e só entra no campo se você quiser.</p></div>
+  </article>
+
+  <article class="larga inv">
+    <figure><img src="assets/telas/codigo.webp" width="1200" height="840" alt="Código de verificação sendo ditado e aparecendo em algarismos grandes" loading="lazy"></figure>
+    <div><h2>Códigos e senhas também</h2><p>Em campo de código, "quatro, oito, dois, nove" vira 4829. Senhas podem ser soletradas: ficam ocultas, não passam pela IA e só entram quando você confirma.</p><p>Em abas anônimas e em gerenciadores de senha, o modo privado liga sozinho e nada é aprendido.</p></div>
+  </article>
+
+  <article class="dois">
+    <div><h2>Um teclado inteiro em volta disso</h2></div>
+    <div><p>Correção de acentos e de letras trocadas, escrita por deslize, cursor na barra de espaço, modo de uma mão, emojis, área de transferência, respostas salvas com atalho e uma conta rápida na barra: digite 1.250,50 × 3 = e o resultado aparece.</p><p>O que você digita no celular também pode ir para a TV, pelo Wi-Fi de casa: Google TV, Samsung, LG e Roku.</p></div>
+  </article>
+</section>
+
+<section id="instalar" aria-labelledby="t-inst">
+  <h2 id="t-inst">Como instalar</h2>
+  <p class="sub">Leva uns cinco minutos, mais o tempo de baixar os modelos. Serve para celulares de 64 bits com Android 8 ou mais novo.</p>
+  <ol class="passos">
+    <li><b>Baixe no celular.</b> Toque em <a href="https://github.com/maisumfernando/fg-teclado/releases/latest/download/Teclado-do-Fernando-Godinho.apk">Baixar o APK</a> e abra o arquivo. Se o Android perguntar, permita que o navegador instale aplicativos.</li>
+    <li><b>Ative e escolha o teclado.</b> O aplicativo abre as telas certas do Android. O aviso de que um teclado pode ler o que você digita aparece para qualquer teclado instalado.</li>
+    <li><b>Permita o microfone.</b> Ele só abre enquanto você dita.</li>
+    <li><b>Baixe os modelos.</b> São 3,3 GB, uma vez só. Depois disso o ditado funciona até no modo avião.</li>
+    <li><b>Rode o teste de velocidade.</b> Em poucos minutos ele acha o ajuste mais rápido para o processador do seu celular.</li>
+  </ol>
+  <div class="depois">
+    <div><h3>Já uso a versão anterior</h3><p>Instale por cima. Vocabulário, respostas e ajustes continuam. O aplicativo oferece os modelos novos e depois a remoção dos antigos.</p></div>
+    <div><h3>Celular Huawei ou Honor</h3><p>Nos campos de senha, o sistema abre o teclado do fabricante. Para usar este, desligue "Teclado seguro" nas configurações de idioma e entrada.</p></div>
+    <div><h3>O meu celular é simples</h3><p>Com 4 GB de memória, use o ditado com a limpeza por regras: escolha o estilo "Sem IA" e baixe só o modelo de voz.</p></div>
+    <div><h3>O Android disse que a origem é desconhecida</h3><p>Aparece para todo aplicativo fora da Play Store. Baixe sempre desta página ou do GitHub do projeto, onde dá para ler o código.</p></div>
+  </div>
+</section>
+
+<section class="limites">
+  <h2>O que ele não faz</h2>
+  <ul>
+    <li>Não acerta tudo. Nomes raros e siglas podem sair errados até você incluí-los no vocabulário, e a revisão merece uma leitura antes de ir para um documento importante.</li>
+    <li>O modelo de voz recomendado entende 25 idiomas europeus. Para os outros existe o Whisper, bem mais lento.</li>
+    <li>Não coleta dados, não tem conta e não mostra anúncios. A <a href="privacidade.html">página de privacidade</a> lista cada conexão que ele faz.</li>
+  </ul>
+</section>
+
+<section class="apoio" id="apoiar">
+  <img src="assets/pix.svg" width="190" height="190" alt="Código QR do Pix para a chave fjgs@outlook.com">
+  <div><h2>É de graça</h2><p>Se ele poupou os seus dedos, você pode apoiar o canal Fernando Godinho com um Pix de qualquer valor. Nada muda se você preferir não doar.</p><p class="chave"><code id="chave">fjgs@outlook.com</code><button class="botao leve" id="copiar">Copiar a chave</button></p></div>
+</section>
+</main>
+
+<footer><p>Criado por Fernando Godinho com ajuda de inteligência artificial. <a href="https://github.com/maisumfernando/fg-teclado/blob/main/LICENSE">Licença Apache 2.0</a>. Nomes de marcas pertencem aos seus donos; o projeto não tem vínculo com nenhuma delas.</p></footer>
+<script src="site.js"></script>
+</body>
+</html>

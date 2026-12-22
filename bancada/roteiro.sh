@@ -1,13 +1,46 @@
 #!/usr/bin/env bash
-# Primeira etapa: descobrir arquivos, tamanhos e somas SHA-256 dos candidatos.
+# O que a bancada mede. Uso: roteiro.sh voz | gemma | outros
 set -uo pipefail
-listar() {
-  echo "== $1"
-  curl -fsS "https://huggingface.co/api/models/$1" | python3 -c "import json,sys; d=json.load(sys.stdin); print('commit',d['sha'],'licenca',(d.get('cardData') or {}).get('license'),'downloads',d.get('downloads'))" || return
-  curl -fsS "https://huggingface.co/api/models/$1/tree/main?recursive=true" | python3 -c "
-import json,sys
-for f in json.load(sys.stdin):
-    if f['path'].endswith(('.gguf','.bin','.nemo','.safetensors')): print('  ',f['path'],f['size'],(f.get('lfs') or {}).get('oid',''))"
-}
-for r in ggml-org/parakeet-GGUF moondream/parakeet-ultra Koptev/parakeet-ultra-ggml ggml-org/gemma-4-E2B-it-GGUF unsloth/gemma-4-E2B-it-qat-GGUF unsloth/gemma-4-E2B-it-qat-mobile-GGUF ggml-org/gemma-4-E2B-it-qat-GGUF google/gemma-4-E2B-it-qat-q4_0-gguf unsloth/Qwen3.5-2B-GGUF ggml-org/Qwen3.5-0.8B-GGUF LiquidAI/LFM3-1.7B-GGUF ggml-org/LFM3-1.7B-GGUF ibm-granite/granite-4.2-3b-GGUF; do listar "$r"; done
-lscpu | grep -E "Model name|Flags" | cut -c1-300; nproc; free -g | head -2
+B=$PWD/build/bancada; HF=https://huggingface.co; mkdir -p m cache; T=4
+baixar() { [ -s "m/$3" ] || curl -fsSL --retry 3 -o "m/$3" "$HF/$1/resolve/main/$2"; ls -la "m/$3" | awk '{print "arquivo",$NF,$5}'; }
+P=app/src/main/assets/prompts/revisao.txt; C=bancada/casos.tsv
+
+case "${1:-voz}" in
+voz)
+  curl -fsSL --retry 3 -o fleurs.tgz "$HF/datasets/google/fleurs/resolve/main/data/pt_br/audio/test.tar.gz"
+  curl -fsSL --retry 3 -o fleurs.tsv "$HF/datasets/google/fleurs/resolve/main/data/pt_br/test.tsv"
+  mkdir -p wav && tar xzf fleurs.tgz -C wav
+  sudo apt-get install -y -q ffmpeg > /dev/null
+  awk -F'\t' '!v[$1]++' fleurs.tsv | head -${FRASES:-60} | while IFS=$'\t' read -r id arq bruto texto resto; do
+    o=$(find wav -name "$arq" | head -1); [ -n "$o" ] || continue
+    ffmpeg -nostdin -loglevel error -y -i "$o" -ar 16000 -ac 1 -c:a pcm_s16le "wav/c-$arq" && printf '%s\t%s\n' "wav/c-$arq" "$texto"
+  done > lista.tsv
+  printf '%s\t%s\n' app/src/main/assets/benchmark/alienista.wav "as crônicas da vila de itaguaí dizem que em tempos remotos vivera ali um certo médico o doutor simão bacamarte filho da nobreza da terra e o maior dos médicos do brasil de portugal e das espanhas" >> lista.tsv
+  wc -l lista.tsv
+  for q in q4_0 q4_k q8_0; do baixar ggml-org/parakeet-GGUF ggml-parakeet-tdt-0.6b-v3-$q.bin pk-$q.bin; "$B" asr parakeet m/pk-$q.bin $T lista.tsv; done
+  "$B" asr parakeet m/pk-q8_0.bin 2 lista.tsv | tail -1
+  baixar Koptev/parakeet-ultra-ggml ggml-parakeet-ultra-q8_0.bin ultra-q8.bin; "$B" asr parakeet m/ultra-q8.bin $T lista.tsv
+  baixar ggerganov/whisper.cpp ggml-large-v3-turbo-q5_0.bin turbo.bin; "$B" asr whisper m/turbo.bin $T lista.tsv
+  baixar ggerganov/whisper.cpp ggml-small-q8_0.bin small.bin; "$B" asr whisper m/small.bin $T lista.tsv | tail -1
+  ;;
+gemma)
+  baixar ggml-org/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_0.gguf g4.gguf
+  baixar ggml-org/gemma-4-E2B-it-GGUF mtp-gemma-4-E2B-it-Q4_0.gguf mtp.gguf
+  "$B" llm m/g4.gguf - $T $P $C cache simples
+  "$B" llm m/g4.gguf - $T $P $C cache semmtp quieto
+  "$B" llm m/g4.gguf m/mtp.gguf $T $P $C cache semcopia quieto
+  "$B" llm m/g4.gguf m/mtp.gguf $T $P $C cache tudo
+  ls -la cache | tail -4
+  baixar unsloth/gemma-4-E2B-it-qat-GGUF gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf qat4.gguf
+  baixar unsloth/gemma-4-E2B-it-qat-GGUF mtp-gemma-4-E2B-it.gguf mtpq.gguf
+  "$B" llm m/qat4.gguf m/mtpq.gguf $T $P $C cache tudo
+  baixar unsloth/gemma-4-E2B-it-qat-GGUF gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf qat2.gguf
+  "$B" llm m/qat2.gguf m/mtpq.gguf $T $P $C cache tudo
+  ;;
+outros)
+  baixar unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_0.gguf q2.gguf; "$B" llm m/q2.gguf - $T $P $C cache simples quieto; "$B" llm m/q2.gguf - $T $P $C cache tudo
+  baixar LiquidAI/LFM3-1.7B-GGUF LFM3-1.7B-QAD-Q4_0.gguf lfm.gguf; "$B" llm m/lfm.gguf - $T $P $C cache simples quieto; "$B" llm m/lfm.gguf - $T $P $C cache tudo
+  baixar ggml-org/Qwen3.5-0.8B-GGUF Qwen3.5-0.8B-Q4_0.gguf q08.gguf; "$B" llm m/q08.gguf - $T $P $C cache tudo
+  baixar ibm-granite/granite-4.2-3b-GGUF granite-4.2-3b-Q4_0.gguf gr.gguf; "$B" llm m/gr.gguf - $T $P $C cache tudo
+  ;;
+esac

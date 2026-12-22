@@ -1,0 +1,24 @@
+# Mede os modelos de IA com o mesmo motor do celular, num processador ARM do GitHub.
+# Roda ao enviar um ramo "bancada/…". O arquivo bancada/roteiro.sh diz o que medir.
+name: Bancada de modelos
+on:
+  push:
+    branches: ["bancada/**"]
+permissions:
+  contents: read
+jobs:
+  medir:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Compilar
+        run: |
+          sudo apt-get install -y -q ninja-build ccache > /dev/null
+          cmake -S bancada -B build -G Ninja -DGGML_NATIVE=ON -DGGML_CPU_KLEIDIAI=ON > /dev/null
+          ninja -C build bancada | tail -2
+      - name: Medir
+        run: bash bancada/roteiro.sh

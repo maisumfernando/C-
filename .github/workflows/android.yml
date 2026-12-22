@@ -1,15 +1,13 @@
 name: Build, release and publish
 
-# Every push builds and tests the app. When version.properties holds a version that has not been
-# released yet (and the signing secrets exist), the APK is published as a GitHub release and the
-# website (GitHub Pages, gh-pages branch) is updated with the new download.
+# Pushes to main and to work branches (melhorias/…) build and test the app. Only main publishes:
+# when version.properties holds a version that has not been released yet (and the signing secrets
+# exist), the signed APK becomes a GitHub release.
 on:
   push:
-    # Every branch is built and tested. Publishing still needs the signing secrets (which only
-    # the owner can create) and a version that has not been released yet.
-    branches: ["**"]
+    branches: ["main", "melhorias/**"]
     # Documentation-only changes do not need a new build.
-    paths-ignore: ["CLAUDE.md", "README.md", "SECURITY.md", "docs/**", "fastlane/**"]
+    paths-ignore: ["CLAUDE.md", "README.md", "SECURITY.md", "docs/**", "fastlane/**", "bancada/**"]
   workflow_dispatch:
 
 # Least privilege: only what is needed to create releases and push the gh-pages branch.
@@ -107,7 +105,7 @@ jobs:
             ${{ steps.apk.outputs.name }}.sha256
 
       - name: Release notes
-        if: env.HAS_SIGNING_SECRET == 'true' && steps.version.outputs.released == 'false'
+        if: env.HAS_SIGNING_SECRET == 'true' && steps.version.outputs.released == 'false' && github.ref_name == 'main'
         run: |
           python3 - <<'PY'
           import re
@@ -120,7 +118,7 @@ jobs:
           echo "SHA-256: \`$(cut -d' ' -f1 "${{ steps.apk.outputs.name }}.sha256")\`" >> release-notes.md
 
       - name: Publish GitHub release
-        if: env.HAS_SIGNING_SECRET == 'true' && steps.version.outputs.released == 'false'
+        if: env.HAS_SIGNING_SECRET == 'true' && steps.version.outputs.released == 'false' && github.ref_name == 'main'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: v${{ steps.version.outputs.version }}

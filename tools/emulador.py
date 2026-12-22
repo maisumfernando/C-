@@ -1,6 +1,7 @@
 """O que o teste no emulador faz (.github/workflows/emulador.yml).
 
-Uso: emulador.py modelos | usar
+Uso: emulador.py modelos | usar [digitar ditado microfone velocidade download]
+O ramo escolhe as partes: emulador/ditado+digitar roda só essas duas; emulador/2.0 roda tudo.
 "modelos" baixa os arquivos do catálogo para m/. "usar" instala a versão de ensaio, digita, dita uma gravação,
 revisa e roda o teste de velocidade. As telas vão para telas/ e o resumo para telas/log.txt.
 """
@@ -186,7 +187,7 @@ def setup():
         adb("push", M / f, f"{D}/models/{f}", timeout=600)
         sh(f"touch -d @1790000000 {D}/models/{f}; printf '%s %s 1790000000000' {sha} {size} > {D}/models/{f}.verified")
     adb("push", "app/src/main/assets/benchmark/alienista.wav", f"{D}/ditado.wav")
-    u = sh(f"stat -c %u {D}"); sh(f"chown -R {u}:{u} {D}; restorecon -R {D}"); say(sh(f"ls -la {D}/models"))
+    sh(f"echo 2 > {D}/nucleos"); u = sh(f"stat -c %u {D}"); sh(f"chown -R {u}:{u} {D}; restorecon -R {D}"); say(sh(f"ls -la {D}/models"))
 
 
 def type_test():
@@ -229,7 +230,7 @@ def dictation_test():
     if not open_keyboard(): return
     enter = keys()["enter"]; mic = find("Ditar")
     if not mic: say("ERRADO não achei o botão Ditar"); fail(); return
-    tap(*mic); screen("10-ouvindo", 1.2); screen("11-ao-vivo", 3); screen("12-ao-vivo", 4); time.sleep(6)
+    tap(*mic); screen("10-ouvindo", 1.2); screen("11-ao-vivo", 3); screen("12-ao-vivo", 4); time.sleep(6); say("rascunhos na primeira fala:", timings())
     t0 = time.time(); tap(enter[0], enter[1]); screen("13-revisando", 0.1)
     text, _ = wait_dictation(40); say(f"ditado no campo {time.time() - t0:.1f} s depois de Concluir (inclui a leitura da tela): {text}")
     say("tempos:", timings()); check("ditado", r".{40,}", text); screen("14-inserido", 0.3)
@@ -249,7 +250,7 @@ def dictation_test():
     # Agora com os modelos já na memória, como no dia a dia: as palavras têm de aparecer durante a fala.
     n0 = len(timings()); tap(*(find("Ditar") or mic))
     for i in range(1, 6): screen(f"20-ao-vivo-{i}", 2.4)
-    live = [t for t in timings()[n0:] if "of voice" in t]; say("rascunhos durante a fala:", live)
+    now = timings()[n0:]; live = [t for t in now if "of voice" in t]; say("rascunhos durante a fala:", now)
     check("rascunhos ao vivo", "sim", "sim" if len(live) >= 3 else f"só {len(live)}")
 
     # Fechar o teclado no meio da fala não pode perder o que foi dito.
@@ -301,7 +302,9 @@ def download_test():
 
 def main():
     setup()
-    for part in (type_test, dictation_test, real_microphone_test, speed_test, download_test):
+    parts = {"digitar": type_test, "ditado": dictation_test, "microfone": real_microphone_test, "velocidade": speed_test, "download": download_test}
+    only = [parts[a] for a in " ".join(sys.argv[2:]).replace("+", " ").split() if a in parts]
+    for part in only or parts.values():
         try: part()
         except Exception as e: say(f"ERRADO {part.__name__} parou: {e!r}"); fail(); screen(f"erro-{part.__name__}", 0)
     say("bordas:", sh("logcat -d -s BORDAS:W | tail -12"))

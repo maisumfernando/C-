@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.SystemClock
 import android.util.Log
+import com.fernandogodinho.teclado.BuildConfig
 import com.fernandogodinho.teclado.core.AppSettings
 import com.fernandogodinho.teclado.core.DeviceProfile
 import com.fernandogodinho.teclado.core.PolishStyle
@@ -71,8 +72,11 @@ class EngineManager(
     /** The fixed instructions of the text model (assets/prompts). */
     val prompts: Prompts get() = Prompts.get(context)
 
+    /** The emulator draws the screen on the same processor: tools/emulador.py leaves room for it. */
+    private val testThreads: Int? by lazy { if (BuildConfig.DEBUG) runCatching { File(context.filesDir, "nucleos").readText().trim().toInt() }.getOrNull() else null }
+
     /** Inference threads: what the speed test found best on this phone, or one per fast core. */
-    val threads: Int get() = settings.current.tunedThreads.takeIf { it > 0 } ?: DeviceProfile.fastCores(context)
+    val threads: Int get() = testThreads ?: settings.current.tunedThreads.takeIf { it > 0 } ?: DeviceProfile.fastCores(context)
 
     /** Dictations in progress: nothing is unloaded while one of them needs the models. */
     private val working = java.util.concurrent.atomic.AtomicInteger(0)

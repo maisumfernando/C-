@@ -60,6 +60,9 @@ static CpuPlan detect() {
     }
     if (top <= 0) plan.fast = (int) std::max<size_t>(1, plan.cores.size() / 2);
     plan.fast = std::clamp(plan.fast, 1, (int) plan.cores.size());
+    // Every core equally fast and none to spare: one stays free for the screen and the microphone.
+    // The threads of a model wait for each other, so a single one without a core stops them all.
+    if (plan.fast == n && n > 2) plan.fast--;
     LOGI("cpu: %zu physical cores, %d fast (top %ld kHz)", plan.cores.size(), plan.fast, top);
     return plan;
 }

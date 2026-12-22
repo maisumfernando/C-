@@ -290,6 +290,7 @@ class DictationSession(
                 val due = grew > Recorder.RATE / 2 && now - lastDraftAt > maxOf(450L, draftCost * 2) || paused && grew > 0
                 if (segmenter.speechSamples < Segmenter.MIN_SPEECH || !due) continue
                 lastDraftAt = now
+                timing("draft of ${(end - from) / 16} ms starts at ${_state.value.elapsedMs} ms")
                 draftJob = launch {
                     val text = transcribe(engine, from, end, "", urgent = true) ?: return@launch
                     draftCost = SystemClock.elapsedRealtime() - now

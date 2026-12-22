@@ -96,6 +96,10 @@ internal class Recorder private constructor(private val record: AudioRecord) : A
             return ((db + 60f) / 48f).coerceIn(0f, 1f)
         }
 
+        /** [history] one step to the left, with [level] at the end. Always a new array, so that the screen notices. */
+        fun shifted(history: FloatArray, level: Float): FloatArray =
+            FloatArray(history.size) { if (it + 1 < history.size) history[it + 1] else level }
+
         fun rms(frame: FloatArray): Float {
             var sum = 0.0
             for (s in frame) sum += s * s

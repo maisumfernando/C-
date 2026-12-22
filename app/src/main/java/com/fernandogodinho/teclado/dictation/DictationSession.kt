@@ -236,10 +236,7 @@ class DictationSession(
     }
 
     private fun pushLevel(level: Float) {
-        val history = _levels.value
-        val next = history.copyOfRange(1, history.size + 1)
-        next[next.size - 1] = level
-        _levels.value = next
+        _levels.value = Recorder.shifted(_levels.value, level)
     }
 
     // ---------------------------------------------------------------------------------------

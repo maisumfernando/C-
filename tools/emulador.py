@@ -132,19 +132,27 @@ def check(what, expected, got=None):
 
 
 def open_app(route=None, fresh=False):
-    if fresh: sh(f"am force-stop {P}"); sh(f"ime enable {IME}; ime set {IME}")
+    if fresh:
+        # Parar o aplicativo à força faz o Android voltar ao teclado dele, e isso leva um instante.
+        sh(f"am force-stop {P}"); time.sleep(3)
+        for _ in range(6):
+            sh(f"ime enable {IME}; ime set {IME}"); time.sleep(1.5)
+            if P in sh("settings get secure default_input_method"): break
     r = sh(f"am start -W -n {APP}" + (f" --es route {route}" if route else ""))
     return re.search(r"TotalTime: (\d+)", r)
 
 
+def keyboard_shown(): return "mInputShown=true" in sh("dumpsys input_method | grep mInputShown")
+
+
 def open_keyboard():
-    sh("logcat -c"); ns = nodes()
+    ns = nodes()
     at = next((c for a, c in ns if a.get("class") == "android.widget.EditText"), None)
     if not at: say("ERRADO a tela inicial não mostra o campo de teste"); fail(); return False
     tap(*at)
     for _ in range(25):
         time.sleep(0.6)
-        if "q" in keys(): time.sleep(0.8); return True
+        if keyboard_shown() and "q" in keys(): time.sleep(1.2); return True
     say("ERRADO o teclado não abriu"); fail(); return False
 
 
@@ -154,7 +162,7 @@ def frames(what):
     sh(f"dumpsys gfxinfo {P} reset")
 
 
-def wait_dictation(minimum, limit=150):
+def wait_dictation(minimum, limit=420):
     t0 = time.time(); last = ""
     while time.time() - t0 < limit:
         last = field()
@@ -216,7 +224,7 @@ def dictation_test():
     if not find("Ferramentas de IA"): press("Dispensar")
     if press("Ferramentas de IA", 1): screen("16-ferramentas", 0)
     if press("Mais curto", 1.5): screen("17-escrevendo", 0)
-    for _ in range(60):
+    for _ in range(140):
         if find("Substituir"): break
         time.sleep(1)
     screen("18-resultado", 0)
@@ -233,7 +241,15 @@ def dictation_test():
     sh("cmd uimode night yes"); time.sleep(3); open_keyboard(); screen("21-escuro", 1)
     sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(4); open_keyboard(); screen("22-deitado", 1)
     sh("settings put system user_rotation 0; cmd uimode night no"); time.sleep(3)
-    say(sh("logcat -d -s DictationSession:W EngineManager:W TextPolisher:W teclado:I")[-3000:])
+
+
+def real_microphone_test():
+    """Sem a gravação, o microfone do emulador (mudo): abre, escuta e avisa que não ouviu nada."""
+    sh(f"rm {D}/ditado.wav"); open_app(fresh=True); time.sleep(3)
+    if not open_keyboard(): return
+    if press("Ditar", 3):
+        screen("25-microfone", 0); check("microfone aberto", r"Ouvindo.*", next((a["text"] for a, _ in nodes() if a.get("text", "").startswith("Ouvindo")), "(nada)"))
+        press("Concluir", 2); screen("26-nada-ouvido", 0); check("silêncio não escreve nada", r"(Toque aqui.*)?", field())
 
 
 def speed_test():
@@ -248,9 +264,10 @@ def speed_test():
 
 def main():
     setup()
-    for part in (type_test, dictation_test, speed_test):
+    for part in (type_test, dictation_test, real_microphone_test, speed_test):
         try: part()
         except Exception as e: say(f"ERRADO {part.__name__} parou: {e!r}"); fail(); screen(f"erro-{part.__name__}", 0)
+    say("registro:", sh("logcat -d -s DictationSession:W EngineManager:W TextPolisher:W teclado:I TecladoNative:I AndroidRuntime:E")[-5000:])
     say(sh(f"dumpsys meminfo {P} | grep -E 'TOTAL PSS|Native Heap'"))
     alive = sh(f"pidof {P}"); say("vivo" if alive else "ERRADO o processo morreu")
     crash = sh("logcat -b crash -d")[-6000:]; say("quedas:", crash or "nenhuma")

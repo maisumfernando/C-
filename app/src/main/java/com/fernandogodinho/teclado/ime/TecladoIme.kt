@@ -64,6 +64,12 @@ class TecladoIme : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Sa
         decor?.setViewTreeSavedStateRegistryOwner(this)
         window.window?.let { w ->
             WindowCompat.setDecorFitsSystemWindows(w, false)
+            // Sideways, the background goes all the way to the edge, beside the camera hole too.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                w.attributes = w.attributes.apply {
+                    layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 @Suppress("DEPRECATION")
                 w.navigationBarColor = android.graphics.Color.TRANSPARENT

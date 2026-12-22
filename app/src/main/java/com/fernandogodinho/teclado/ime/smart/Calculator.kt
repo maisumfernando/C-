@@ -27,9 +27,14 @@ object Calculator {
         if (expr.length < 3 || expr.none { it.isDigit() } || expr.none { it in OPERATORS }) return null
         // A leading "-" alone is not a calculation ("-5 =").
         if (expr.drop(1).none { it in OPERATORS }) return null
-        val decimalComma = expr.contains(',')
         val value = evaluate(expr) ?: return null
-        return Match(expr, format(value, decimalComma))
+        // The result comes written the Brazilian way, unless the user is writing "2.5".
+        val dotted = !expr.contains(',') && Regex("\\d\\.\\d").containsMatchIn(expr) && !Regex("(?<![\\d.])\\d{1,3}(\\.\\d{3})+(?![\\d.])").containsMatchIn(expr)
+        // "1.250,50 × 3" is money: the answer is 3.751,50 and not 3.751,5.
+        val cents = Regex("[,.]\\d{2}(?![\\d.,])").containsMatchIn(expr)
+        // Shares and discounts of money stop at the cents.
+        val money = if (cents && expr.any { it in "%/÷" }) value.setScale(2, RoundingMode.HALF_UP) else value
+        return Match(expr, format(money, decimalComma = !dotted, grouped = expr.contains(',') || !dotted && expr.contains('.'), minDecimals = if (cents) 2 else 0))
     }
 
     fun evaluate(expression: String): BigDecimal? = runCatching {
@@ -38,18 +43,20 @@ object Calculator {
         if (!p.atEnd()) null else v
     }.getOrNull()
 
-    fun format(value: BigDecimal, decimalComma: Boolean): String {
-        val rounded = value.setScale(10, RoundingMode.HALF_EVEN).stripTrailingZeros()
-        val plain = if (rounded.compareTo(BigDecimal.ZERO) == 0) "0" else rounded.toPlainString()
+    fun format(value: BigDecimal, decimalComma: Boolean, grouped: Boolean = decimalComma, minDecimals: Int = 0): String {
+        val rounded = value.setScale(MAX_DECIMALS, RoundingMode.HALF_UP).stripTrailingZeros()
+        val scaled = if (rounded.scale() in 1 until minDecimals) rounded.setScale(minDecimals) else rounded
+        val plain = if (scaled.compareTo(BigDecimal.ZERO) == 0) "0" else scaled.toPlainString()
         if (!decimalComma) return plain
         val negative = plain.startsWith("-")
         val digits = plain.removePrefix("-")
         val intPart = digits.substringBefore('.')
         val frac = digits.substringAfter('.', "")
-        val grouped = intPart.reversed().chunked(3).joinToString(".").reversed()
-        return (if (negative) "-" else "") + grouped + (if (frac.isNotEmpty()) ",$frac" else "")
+        val whole = if (grouped) intPart.reversed().chunked(3).joinToString(".").reversed() else intPart
+        return (if (negative) "-" else "") + whole + (if (frac.isNotEmpty()) ",$frac" else "")
     }
 
+    private const val MAX_DECIMALS = 6
     private const val OPERATORS = "+-−*×x/÷^%"
     private val ALLOWED = (OPERATORS + "0123456789.,() ").toSet()
 
@@ -91,11 +98,18 @@ object Calculator {
             var v = term()
             while (true) {
                 v = when (peek()) {
-                    '+' -> { pos++; v.add(term(), MC) }
-                    '-' -> { pos++; v.subtract(term(), MC) }
+                    '+' -> { pos++; v.add(share(v) ?: term(), MC) }
+                    '-' -> { pos++; v.subtract(share(v) ?: term(), MC) }
                     else -> return v
                 }
             }
+        }
+
+        /** "200 + 10%" is ten percent of the 200, as on any calculator. */
+        private fun share(of: BigDecimal): BigDecimal? {
+            val m = Regex("(\\d+(?:\\.\\d+)?)%(?=[+-]|$|\\))").matchAt(s, pos) ?: return null
+            pos = m.range.last + 1
+            return of.multiply(BigDecimal(m.groupValues[1]), MC).divide(BigDecimal(100), MC)
         }
 
         fun term(): BigDecimal {

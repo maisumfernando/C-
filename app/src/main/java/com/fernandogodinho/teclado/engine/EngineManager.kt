@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -142,17 +143,19 @@ class EngineManager(
         val spec = selectedSpeechModel() ?: return@withLock null
         speech?.takeIf { it.spec.id == spec.id }?.let { return@withLock it }
         releaseSpeechLocked()
-        _status.value = _status.value.copy(speechLoading = true, lastError = null)
+        _status.update { it.copy(speechLoading = true, lastError = null) }
         val engine = withContext(speechDispatcher) {
             openSpeech(spec, threads)
         }
         speechThreads = threads
         speech = engine
-        _status.value = _status.value.copy(
-            speechLoading = false,
-            speechReady = engine != null,
-            lastError = if (engine == null) "Não foi possível carregar o modelo de voz" else null,
-        )
+        _status.update {
+            it.copy(
+                speechLoading = false,
+                speechReady = engine != null,
+                lastError = if (engine == null) "Não foi possível carregar o modelo de voz" else null,
+            )
+        }
         engine
     }
 
@@ -189,17 +192,19 @@ class EngineManager(
         val spec = selectedTextModel() ?: return@withLock null
         text?.takeIf { it.spec.id == spec.id }?.let { return@withLock it }
         releaseTextLocked()
-        _status.value = _status.value.copy(textLoading = true, lastError = null)
+        _status.update { it.copy(textLoading = true, lastError = null) }
         val engine = withContext(textDispatcher) {
             openText(spec)
         }
         textThreads = threads
         text = engine
-        _status.value = _status.value.copy(
-            textLoading = false,
-            textReady = engine != null,
-            lastError = if (engine == null) "Não foi possível carregar o modelo de texto" else null,
-        )
+        _status.update {
+            it.copy(
+                textLoading = false,
+                textReady = engine != null,
+                lastError = if (engine == null) "Não foi possível carregar o modelo de texto" else null,
+            )
+        }
         engine
     }
 
@@ -321,14 +326,14 @@ class EngineManager(
         val engine = speech ?: return
         speech = null
         free(engine)
-        _status.value = _status.value.copy(speechReady = false)
+        _status.update { it.copy(speechReady = false) }
     }
 
     private suspend fun releaseTextLocked() {
         val engine = text ?: return
         text = null
         free(engine)
-        _status.value = _status.value.copy(textReady = false)
+        _status.update { it.copy(textReady = false) }
     }
 
     companion object {

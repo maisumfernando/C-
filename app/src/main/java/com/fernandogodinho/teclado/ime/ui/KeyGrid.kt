@@ -218,7 +218,11 @@ class KeyTouchTracker(
                         when {
                             change.pressed && !change.previousPressed -> onDown(change.id, change.position)
                             !change.pressed && change.previousPressed -> onUp(change.id)
-                            change.pressed -> onMove(change.id, change.position)
+                            change.pressed -> {
+                                // The screen reads the finger more often than it draws: a swipe needs every point.
+                                if (tracks[change.id]?.mode == Mode.SWIPE) change.historical.forEach { onMove(change.id, it.position) }
+                                onMove(change.id, change.position)
+                            }
                         }
                         change.consume()
                     }
@@ -246,9 +250,10 @@ class KeyTouchTracker(
             feedback.longPress(view, settings().haptics)
             return
         }
-        // Rollover: a new finger commits keys still held by other fingers.
+        // Rollover: a new finger commits keys still held by other fingers. The space bar too: with
+        // two thumbs the next letter often lands before the space is released.
         for (t in tracks.values) {
-            if (t.mode == Mode.NORMAL && !t.consumed && t.geo.key.isCharacter) {
+            if (t.mode == Mode.NORMAL && !t.consumed && (t.geo.key.isCharacter || t.geo.key.action == KeyAction.Space)) {
                 t.cancel()
                 t.consumed = true
                 controller.onKey(t.geo.key)

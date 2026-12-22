@@ -232,7 +232,11 @@ class KeyboardController(
         applyPrivacy(info)
         if (!sameField) {
             if (panel != Panel.DICTATION) panel = Panel.KEYBOARD
+            // What the AI was writing belonged to the other field.
+            revisionJob?.cancel()
+            revising = false
             toolResult = null
+            lastRevision = null
             toolsOpen = true
         }
         shift = ShiftState.OFF
@@ -285,7 +289,9 @@ class KeyboardController(
         word.clear()
         field.forget()
         suggestions = emptyList()
+        suggestJob?.cancel()
         resyncJob?.cancel()
+        confirmJob?.cancel()
     }
 
     fun onUpdateSelection(newSelStart: Int, newSelEnd: Int) {
@@ -795,7 +801,7 @@ class KeyboardController(
         return false
     }
 
-private val graphemes = BreakIterator.getCharacterInstance()
+    private val graphemes = BreakIterator.getCharacterInstance()
 
     private fun lastGraphemeLength(text: String): Int {
         graphemes.setText(text)
@@ -953,13 +959,12 @@ private val graphemes = BreakIterator.getCharacterInstance()
     /** Inserts the output after the text (keeps the original). */
     fun insertToolResult() {
         val r = toolResult?.takeIf { !it.writing } ?: return
-        if (!r.replaceSelection && r.afterLen > 0) {
-            // Move to the end of the field first so the original stays intact.
-            moveCursor(field.after(MAX_REVISION_CHARS).length)
-        } else if (r.replaceSelection) {
+        if (r.replaceSelection || r.afterLen > 0) {
+            // Go to the end of the original first, so that it stays intact. Arrow keys would arrive
+            // after the text and split the original in two: the position is set directly.
             field.outside { conn ->
-                val end = conn.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.let { it.startOffset + it.selectionEnd } ?: -1
-                if (end >= 0) conn.setSelection(end, end)
+                val end = conn.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.let { it.startOffset + it.selectionEnd } ?: field.cursor
+                if (end >= 0) (end + if (r.replaceSelection) 0 else r.afterLen).let { conn.setSelection(it, it) }
             }
         }
         val before = field.before(2).orEmpty()
@@ -1141,7 +1146,6 @@ private val graphemes = BreakIterator.getCharacterInstance()
         )
         lastDictation = null
         pasteChip = null
-        pendingDictation = null
         dictationTarget = fieldKey()
         dictation = session
         panel = Panel.DICTATION
@@ -1186,7 +1190,13 @@ private val graphemes = BreakIterator.getCharacterInstance()
 
     private fun keepForLater(state: DictationUiState) {
         endDictation()
-        pendingDictation = PendingDictation(state, SystemClock.elapsedRealtime())
+        // A second dictation left behind joins the first: nothing that was said is thrown away.
+        val waiting = pendingDictation?.state
+        val all = if (waiting == null) state else state.copy(
+            polished = waiting.finalText.trim() + "\n\n" + state.finalText.trim(),
+            transcript = waiting.transcript.trim() + "\n\n" + state.transcript.trim(),
+        )
+        pendingDictation = PendingDictation(all, SystemClock.elapsedRealtime())
     }
 
     /** Inserts, where the cursor is now, a dictation that finished while its field was away. */
@@ -1208,9 +1218,11 @@ private val graphemes = BreakIterator.getCharacterInstance()
             showNotice("Não ouvi nada. Tente falar mais perto do microfone.")
             return
         }
+        val here = atDictationTarget()
         when {
             session.mode == DictationMode.INSTRUCTION -> {
                 endDictation()
+                if (!here) return
                 // "Me lembre amanhã às 8h de ligar para o banco": a reminder, not a text edit.
                 val reminder = com.fernandogodinho.teclado.ime.smart.Reminders.parse(text)
                 if (reminder != null) {
@@ -1220,7 +1232,7 @@ private val graphemes = BreakIterator.getCharacterInstance()
                 }
             }
             // The user went somewhere else meanwhile: never write into a field they did not choose.
-            !atDictationTarget() -> if (session.mode == DictationMode.TEXT) keepForLater(state) else endDictation()
+            !here -> if (session.mode == DictationMode.TEXT) keepForLater(state) else endDictation()
             // Passwords are always confirmed on screen (masked) before they go into the field.
             session.mode == DictationMode.SECRET || fieldKind == FieldKind.PASSWORD -> panel = Panel.DICTATION
             session.mode != DictationMode.TEXT || settings.autoInsert -> insertDictation(state)

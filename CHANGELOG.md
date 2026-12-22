@@ -28,6 +28,10 @@ O ditado ficou muito mais rápido e o teclado ganhou outra cara. Instala por cim
 - Cancelar um ditado ou uma ferramenta agora para a IA de verdade. Antes ela continuava trabalhando em segundo plano.
 - Se você fecha o teclado ou troca de aplicativo no meio, o ditado não se perde nem cai no campo errado: fica guardado na barra, a um toque.
 - Os modelos não são mais descarregados durante o ditado.
+- Digitando com os dois polegares, a letra e o espaço não trocam mais de lugar.
+- Inserir o resultado da IA abaixo do texto não corta mais o original ao meio.
+- Trocar de campo para a IA que estava escrevendo para o anterior. Antes, o aviso aparecia no campo errado.
+- A escrita por deslize usa todos os pontos que a tela lê e erra menos nos traços rápidos.
 - Digitar rápido em aplicativos lentos não trava mais: o teclado parou de perguntar ao aplicativo o texto do campo a cada tecla.
 - A correção automática também funciona antes de vírgula, ponto e quebra de linha, e não mexe em endereços.
 - Fim do espaço duplo depois de tocar numa sugestão.

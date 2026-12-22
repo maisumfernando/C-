@@ -23,7 +23,7 @@
 
 ## Quanto demora
 
-Medido em um servidor ARM com quatro núcleos, com os modelos recomendados. O teste de velocidade do aplicativo mostra os números do seu celular e escolhe o melhor ajuste para o processador dele.
+Medido em um servidor ARM com quatro núcleos, cada versão com os modelos que ela recomendava. Ainda não são tempos de celular: o teste de velocidade do aplicativo mostra os números do seu celular e escolhe o melhor ajuste para o processador dele.
 
 | | Versão 1.2 | Versão 2.0 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Achou um problema? [Abra um relato](https://github.com/maisumfernando/C-/issues)
 
 ## Privacidade
 
-O que você fala e escreve não sai do celular. Sem conta, sem anúncios e sem coleta de dados. A [página de privacidade](https://maisumfernando.github.io/C-/privacidade.html) lista cada conexão que o aplicativo faz, e [SECURITY.md](SECURITY.md) explica as proteções.
+O que você fala e escreve não vai para a internet. O texto só sai do celular se você usar a função de digitar na TV, pelo Wi-Fi de casa. Sem conta, sem anúncios e sem coleta de dados. A [página de privacidade](https://maisumfernando.github.io/C-/privacidade.html) lista cada conexão que o aplicativo faz, e [SECURITY.md](SECURITY.md) explica as proteções.
 
 ## Apoiar
 

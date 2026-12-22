@@ -1,9 +1,10 @@
-A complete keyboard with voice dictation that delivers polished, ready-to-send text.
+A complete keyboard with voice dictation that writes while you speak and hands you revised text.
 
-• Hold the space bar, speak, release: the text arrives already polished.
+• Tap Ditar and speak: words show up right away and land in the field already revised.
 • On-device AI removes filler words, repetitions and spoken self-corrections, and fixes grammar and punctuation.
-• Dictate verification codes and spelled-out passwords safely.
-• AI writing tools: more formal, shorter, bullet points, e-mail, translation and spoken commands.
+• Dictate verification codes and spelled-out passwords, which never go through the AI.
+• Writing tools: more formal, shorter, bullet points, e-mail, translation or whatever you ask by voice.
+• Fifteen themes, light and dark.
 
-Privacy: Whisper and the language model run on your phone. Nothing you say or type is sent anywhere.
-No ads, no accounts, no telemetry. Open source (Apache 2.0). Optimised for Brazilian Portuguese.
+Privacy: the speech and language models run on your phone. What you say or type is not sent to the internet.
+No ads, no accounts, no data collection. Open source (Apache 2.0). Built for Brazilian Portuguese first.

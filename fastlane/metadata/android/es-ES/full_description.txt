@@ -1,9 +1,10 @@
-Un teclado completo con dictado por voz que entrega texto revisado y listo para enviar.
+Un teclado completo con dictado por voz que escribe mientras hablas y entrega el texto revisado.
 
-• Mantén pulsada la barra espaciadora, habla y suelta: el texto llega ya revisado.
+• Toca Ditar y habla: las palabras aparecen al momento y entran en el campo ya revisadas.
 • La IA del teléfono elimina muletillas, repeticiones y autocorrecciones habladas, y corrige gramática y puntuación.
-• Dicta códigos de verificación y contraseñas deletreadas de forma segura.
-• Herramientas de IA: más formal, más corto, en viñetas, correo electrónico, traducción y comandos de voz.
+• Dicta códigos de verificación y contraseñas deletreadas, que nunca pasan por la IA.
+• Herramientas de escritura: más formal, más corto, en viñetas, correo, traducción o lo que pidas por voz.
+• Quince temas, claros y oscuros.
 
-Privacidad: Whisper y el modelo de lenguaje funcionan en tu teléfono. Nada de lo que dices o escribes se envía.
-Sin anuncios, sin cuentas, sin telemetría. Código abierto (Apache 2.0). Optimizado para portugués de Brasil.
+Privacidad: los modelos de voz y de lenguaje funcionan en tu teléfono. Lo que dices o escribes no se envía a internet.
+Sin anuncios, sin cuentas, sin recopilación de datos. Código abierto (Apache 2.0). Pensado primero para el portugués de Brasil.

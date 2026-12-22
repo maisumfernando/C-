@@ -160,3 +160,21 @@ desligados os atalhos inteligentes, o aviso de dados sensíveis e o editor "Escr
 `privateField`). Testes JVM e capturas passam.
 
 **Pendências:** as mesmas da sessão 2 (secrets de assinatura, Pages, teste real de TV, deslize e modo privado).
+
+## Sessão 4: 2026-12-22, versão 2.0.0
+
+**Pedido:** voltar ao teclado, que estava lento e "não ficou muito bom"; pôr no GitHub no mesmo estilo dos outros projetos;
+melhorar velocidade e qualidade; procurar bugs; refazer o visual.
+
+**Feito:**
+- Bancada em ARM no GitHub Actions para medir modelos com o motor do celular. Escolhas e números em CLAUDE.md.
+- Motor novo em C++ (`cpp/core`): Parakeet v3, instruções salvas em disco, rascunho por modelo auxiliar, pool de threads nos
+  núcleos físicos rápidos, cancelamento imediato, prioridade da voz sobre o texto.
+- Ditado ao vivo com revisão enquanto a pessoa fala; regras exatas para números, dinheiro, horas, correções e pontuação falada.
+- `Field`: o teclado parou de perguntar o texto ao aplicativo a cada tecla.
+- Visual refeito com os temas, as fontes e os ícones do FG Launcher; teclas num Canvas só; TalkBack.
+- Repositório: ramo `main`, README, site em `docs/`, workflows separados, lançamento com conferência do certificado.
+- Teste no emulador com a versão de publicação e os modelos reais.
+
+**Bugs corrigidos:** lista em CHANGELOG.md, 2.0.0.
+

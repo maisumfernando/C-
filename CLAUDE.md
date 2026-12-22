@@ -1,97 +1,80 @@
-# CLAUDE.md — memória do projeto "Teclado do Fernando Godinho"
+# CLAUDE.md: memória do projeto "Teclado do Fernando Godinho"
 
 Leia este arquivo inteiro antes de mudar qualquer coisa. Ele resume o que existe, por que foi feito
-assim e como continuar. O histórico detalhado de cada sessão está em `docs/DIARIO.md`.
+assim e como continuar. O histórico de cada sessão está em `tools/DIARIO.md`.
 Ao terminar uma sessão de trabalho, **atualize este arquivo e o diário**.
 
 ## O produto
 
-- Teclado Android (IME) com ditado por voz que vira texto revisado em português impecável.
-- Whisper (whisper.cpp) transcreve; um LLM local (llama.cpp) revisa. **Tudo no aparelho.**
+- Teclado Android (IME) com ditado por voz que vira texto revisado em português. **Tudo no aparelho.**
 - Dono: Fernando Godinho (GitHub `maisumfernando`). Público: brasileiros, divulgado no canal dele no YouTube.
 - Nome do app: "Teclado do Fernando Godinho", traduzido em ~75 idiomas mantendo o nome intacto
   (`app/src/main/res/values-*/strings.xml` e `fastlane/metadata/android/*/title.txt`, limite de 30 caracteres).
-- Licença: Apache 2.0 (`LICENSE`, `NOTICE`).
+- Licença: Apache 2.0 (`LICENSE`, `LICENCAS-DE-TERCEIROS.md`).
 - Prioridades do dono, em ordem: **segurança/privacidade**, facilidade e prazer de uso, qualidade do português,
   rodar na maioria dos Androids (inclusive Huawei com EMUI/Android 12), inovação.
+- Família: mesmo estilo do [FG Launcher](https://github.com/maisumfernando/fg-launcher) (temas, fontes Red Hat, ícones
+  Phosphor, README e site). Mudou lá, avalie mudar aqui.
+- Textos em português direto, frases curtas, sem travessão e sem jargão de marketing.
 
 ## Estado atual
 
-- Versão: veja `version.properties` (1.0.0 na sessão 1, 1.1.0 e 1.2.0 na sessão 2). `versionCode = major*10000 + minor*100 + patch`.
-- Pacote Android: `com.fernandogodinho.teclado`. minSdk 26, targetSdk 36, apenas arm64-v8a.
-- **Primeiro uso real (sessão 2):** o dono instalou o 1.0.0 no Huawei Pura 80 Pro (EMUI) com Whisper Large v3
-  Turbo + Gemma 4 E2B. Funcionou; ele relatou só bugs de interface (corrigidos na 1.1.0). Desempenho medido
-  ainda não foi informado: o novo "Teste de velocidade" serve para isso — peça os números a ele.
-- Branches: sessão 1 em `claude/android-keyboard-whisper-dictation-bd4ozi` (branch padrão do GitHub);
-  sessão 2 em `ccr-ea7b7ccf-yjpxlg`; sessão 3 em `ccr-df405e2e-dciwx8` (= sessão 2 + modo privado, que tinha
-  ficado num branch paralelo e foi reaplicado por cima da 1.2.0). A CI roda em qualquer branch.
-- **Os secrets de assinatura ainda NÃO existiam no fim da sessão 2** (a CI pulou release e site), por isso o
-  botão de download não funcionava e o GitHub Pages não existe. O dono recebeu na sessão 1 o APK 1.0.0
-  assinado e um arquivo privado com a chave; ele precisa cadastrar os secrets (passo a passo em "Publicação").
-- Prévia da página (artifact privado do dono): https://claude.ai/artifact/3bn2jntjLVTuyY6HojJM2G
-- O envio do APK como anexo no chat do Claude falhou no celular do dono: entregue sempre por link
-  (site no GitHub Pages ou release do GitHub).
-- Modo privado: `ime/PrivacyMode.kt` (lista de apps) + `KeyboardController.applyPrivacy`. Sites não são
-  detectáveis por teclados no Android; abas anônimas são, pela flag do campo. `privateField` = qualquer motivo
-  de privacidade (sem aprendizado/histórico); `secureField` = só senha (aí também sem sugestões nem IA).
+- Versão: veja `version.properties`. `versionCode = major*10000 + minor*100 + patch`.
+- Pacote `com.fernandogodinho.teclado`, minSdk 26, targetSdk 36, só arm64-v8a.
+- Aparelho do dono: Huawei Pura 80 Pro (EMUI, Kirin 9020 com SMT). Usou a 1.x com Whisper Large v3 Turbo + Gemma 4 E2B e
+  achou lento. **A 2.0 ainda não foi testada no celular dele**: peça os números do "Teste de velocidade".
+- Ramo principal: `main`. Trabalho em `melhorias/<versão>`.
 
 ## Estrutura
 
 ```
-app/src/main/cpp/                 JNI. Um único ggml (do llama.cpp) atende whisper.cpp e llama.cpp
-  CMakeLists.txt                  ggml com variantes de CPU ARM (armv8.0…armv9.2+SME) escolhidas em runtime,
-                                  KleidiAI, OpenMP, flags de hardening. Biblioteca: libteclado.so
-  jni_whisper.cpp                 transcrição + VAD Silero em streaming (entradas validadas)
-  jni_llm.cpp                     geração com cache de prompt: LCP no KV cache + snapshot do prefixo
+app/src/main/cpp/
+  core/                           motor em C++, sem Android: também é usado pela bancada
+    cpu.*                         núcleos físicos rápidos, pool de threads próprio, prioridade da voz sobre o texto
+    asr.*, unit_parakeet, unit_whisper   Parakeet e Whisper com a mesma interface, cancelamento por bilhete
+    llm.*                         geração com instruções salvas em disco (KV), rascunho por modelo auxiliar (MTP)
+                                  ou por cópia do texto (copy_drafter.h, só para quem não tem auxiliar)
+  motor.cmake, CMakeLists.txt     um único ggml (do llama.cpp), variantes de CPU ARM escolhidas em runtime,
+                                  sem OpenMP, sem KleidiAI, flags de hardening. Biblioteca: libteclado.so
+  jni_*.cpp                       ponte com o Kotlin (entradas validadas)
 app/src/main/java/com/fernandogodinho/teclado/
-  TecladoApp.kt                   singletons (settings, models, engines, updates, learnedWords, benchmark, tv,
-                                  snippets, composer)
   core/                           Settings (DataStore), SecureHttp (ÚNICA porta para a internet), LocalNetwork
-                                  (só endereços privados, usado pela TV), ProjectInfo (site, chave Pix),
-                                  DeviceProfile, OemTips, VocabularyStore, SnippetStore (respostas salvas),
-                                  ComposerHandoff (texto do editor "Escrever com calma", só em memória)
-  engine/                         EngineManager (carrega/descarrega modelos), SpeechEngine, TextEngine,
-                                  Benchmark (cálculos puros do teste de velocidade) e BenchmarkRunner,
-                                  Prompts (instruções + exemplos de revisão por estilo), TextPolisher,
-                                  TextTools/WritingTool (ferramentas de IA), SpokenText (códigos, senhas,
-                                  e-mails), TranscriptCleaner (alucinações, limpeza, saneamento)
-  dictation/DictationSession.kt   gravação 16 kHz, VAD, cortes nas pausas, transcrição incremental,
-                                  modos TEXT/CODE/CODE_ALNUM/SECRET/ADDRESS/INSTRUCTION
-  ime/                            TecladoIme (InputMethodService + Compose), KeyboardController (toda a
-                                  edição de texto, botões inteligentes, prévia da IA), layouts, toque
-                                  multi-dedo e trackpad, sugestões (suggest/Dictionary)
-  ime/smart/                      regras locais: Calculator, UnitConverter, Reminders, SensitiveData
-  ime/suggest/SwipeDecoder.kt     digitação por deslize (caminho desenhado × caminho ideal de cada palavra)
-  ime/ui/                         KeyboardRoot, KeyGrid, KeyboardTheme (7 temas), DictationPanel,
-                                  WritingToolsPanel, SmartPanels (botões, respostas salvas, prévia), Panels
-  tv/                             Teclado na TV: AtvProtocol/AndroidTvLink (Google TV), TvBrands (Samsung,
-                                  LG, Roku), LanNet (WebSocket/HTTP/SSDP mínimos), TvDiscovery, TvManager,
-                                  TvLinkService (aviso em segundo plano), TvKeyboardActivity, bloco rápido
-  models/                         ModelCatalog (embutido + catálogo online validado), ModelRepository,
-                                  ModelDownloadWorker (retomável, SHA-256, marcador de verificação)
-  updates/UpdateChecker.kt        catálogo de modelos + versão do app (só avisa; nunca instala)
-  ui/                             app de configuração (onboarding, home, modelos, teste de velocidade, ajustes,
-                                  vocabulário, respostas, TV, apoie/Pix, sobre) e ComposerActivity
-app/src/main/assets/              dicionários pt_br/en, emojis, modelo VAD Silero, benchmark/alienista.wav
-                                  (15 s de "O Alienista", LibriVox, domínio público, para o teste de velocidade)
+                                  (endereços privados, usado pela TV), ProjectInfo, DeviceProfile, OemTips,
+                                  VocabularyStore, SnippetStore, ComposerHandoff
+  engine/                         EngineManager (carrega, aquece e descarrega), SpeechEngine, TextEngine, NativeBridge,
+                                  SpokenForms (números, dinheiro, horas, correções e pontuação falada, por regras),
+                                  Quick (frase já limpa, emenda de trechos, vocabulário por som), TranscriptCleaner,
+                                  Prompts (lê assets/prompts/revisao.txt), TextPolisher, TextTools, SpokenText
+                                  (códigos, senhas, e-mails), Benchmark e BenchmarkRunner
+  dictation/                      Recorder, Segmenter (VAD e cortes), DictationSession (rascunhos ao vivo, revisão
+                                  enquanto a pessoa fala, modos TEXT/CODE/CODE_ALNUM/SECRET/ADDRESS/INSTRUCTION)
+  ime/Field.kt                    o texto do campo lembrado pelo teclado: nenhuma tecla espera o aplicativo
+  ime/KeyboardController.kt       toda a edição de texto; ime/ui/ só desenha
+  ime/ui/                         KeyboardRoot (barra), KeyGrid (teclas num Canvas só), DictationPanel, Panels,
+                                  WritingToolsPanel, SmartPanels, Kit (peças comuns), KeyboardTheme
+  ime/smart/, ime/suggest/        calculadora, conversor, lembretes, dados sensíveis; dicionário e deslize
+  tv/                             Teclado na TV (Google TV, Samsung, LG, Roku), só rede local
+  models/                         ModelCatalog (embutido + catálogo online validado), ModelRepository, download
+  updates/UpdateChecker.kt        versão nova e modelos novos (só avisa; nunca instala)
+  ui/                             aplicativo de configuração; ui/theme tem FgTheme (gerado), Theme e Ic (gerado)
+app/src/main/assets/prompts/      instruções e exemplos da revisão, lidos pelo app e pela bancada
 app/src/test, app/src/testDebug   testes JVM e capturas de tela (Roborazzi) em app/build/screenshots/
-catalog/models.json               catálogo online (publicado no site; só ADICIONA modelos)
-site/                             página pública (GitHub Pages). build.py gera _site/ e uma prévia única;
-                                  img/ tem capturas reais (geradas por make_images.py a partir do Roborazzi)
-CHANGELOG.md                      fonte das "Novidades" do site e das notas de versão
-SECURITY.md                       modelo de ameaças e controles — mantenha atualizado
+bancada/                          mede modelos fora do celular com o mesmo motor
+catalog/models.json               catálogo online, lido do ramo main; só ADICIONA modelos
+docs/                             site (GitHub Pages por Actions)
+tools/                            ícones, capturas, imagens do site, teste no emulador, certificado, diário
 third_party/                      submódulos fixados: whisper.cpp v1.9.5, llama.cpp b12068
 ```
 
 ## Regras de segurança (não negociáveis)
 
 1. O código do teclado (pacote `ime`, `dictation`, `engine`) **nunca** acessa a rede. Toda conexão com a internet
-   passa por `core/SecureHttp.kt`, com lista de hosts permitidos verificada em cada redirecionamento. A única
+   passa por `core/SecureHttp.kt`, com lista de destinos permitidos (Hugging Face e, no GitHub, só repositórios de `maisumfernando`) verificada em cada redirecionamento. A única
    exceção é o pacote `tv` (Teclado na TV), que só fala com endereços **privados** da rede local
    (`core/LocalNetwork.requireLocal`) e só envia o texto da tela "Digitar na TV" para uma TV pareada.
 2. Nenhum log com texto do usuário. Release remove `Log.v/d/i`.
 3. Campos de senha e "sem aprendizado personalizado" (`privateField`): sem aprendizado, sugestões, histórico,
-   emojis recentes ou prévia de tecla. Senha usa `FLAG_SECURE`. Ditado de senha: sem IA, mascarado, com confirmação.
+   emojis recentes, prévia de tecla nem cópia do texto do campo na memória (`Field.remember = false`). Senha usa `FLAG_SECURE`. Ditado de senha: sem IA, mascarado, com confirmação.
 4. Modelos: commit fixo + SHA-256 + marcador `.verified`. Catálogo online só adiciona, com validação estrita
    (`ModelCatalog.parseRemote`). Nunca baixar nada sem ação do usuário.
 5. Nenhuma chave/segredo no repositório. Assinatura vem de *secrets* do GitHub (`TECLADO_KEYSTORE_BASE64`,
@@ -101,67 +84,61 @@ third_party/                      submódulos fixados: whisper.cpp v1.9.5, llama
    `REQUEST_INSTALL_PACKAGES`.
 7. Dependências novas exigem atualizar `gradle/verification-metadata.xml` (comando abaixo). Actions do GitHub
    sempre fixadas por SHA.
-8. Site: sem recursos de terceiros (fontes hospedadas no próprio site), CSP restritiva, sem scripts inline.
+8. Site: sem recursos de terceiros (fontes hospedadas no próprio site), CSP restritiva, sem scripts nem estilos inline.
 
-## Como compilar (ambiente de nuvem do Claude Code)
+## Como compilar e testar
 
-O contêiner não vem com Android SDK. Na sessão 1 foi instalado em `/opt/android-sdk`:
-cmdline-tools, `platforms;android-36`, `build-tools;36.0.0`, `ndk;28.2.13676358`, `cmake;3.31.6`.
-- `dl.google.com` é lento por conexão: baixe com várias conexões em paralelo (curl com `-r` por partes) e
-  extraia nas pastas do SDK; depois `yes | sdkmanager --licenses`.
-- `repo.maven.apache.org` responde 429 aqui: use um init script local (fora do repo) em
-  `~/.gradle/init.d/mirror.gradle` que troca a URL pelo espelho
-  `https://maven-central.storage-download.googleapis.com/maven2/`.
-- Robolectric baixa o android-all: exporte `ROBOLECTRIC_REPO` com o mesmo espelho.
-- `local.properties` com `sdk.dir=/opt/android-sdk` (ignorado pelo git).
-- O AGP também quer `build-tools;35.0.0` (baixe `build-tools_r35_linux.zip` como os outros). O `sdkmanager`
-  novo não grava mais licenças: crie `/opt/android-sdk/licenses/android-sdk-license` com os hashes conhecidos
-  (`24333f8a63b6825ea9c5514f83c2829b004d1fee` etc.), senão o Gradle falha dizendo que a licença não foi aceita.
-- Submódulos: `git submodule update --init --depth 1`.
+O contêiner do Claude não alcança o Android SDK nem o Maven: **quem compila é o GitHub Actions**.
+
+- `.github/workflows/compilar.yml` (main e `melhorias/**`): testes, telas e APK assinado. As telas saem em base64 no registro
+  da etapa "Telas no registro"; recupere com `gh api repos/maisumfernando/C-/actions/jobs/<id>/logs` e
+  `python3 tools/ler_capturas.py registro.txt pasta`.
+- `.github/workflows/emulador.yml` (ramos `emulador/**`): instala a versão de ensaio (igual à publicada, com R8) num celular
+  emulado x86_64 e usa o teclado de verdade: digita, dita `files/ditado.wav` no lugar do microfone, revisa e roda o teste
+  de velocidade com os modelos reais (`tools/emulador.sh`).
+- `.github/workflows/bancada.yml` (ramos `bancada/<parte>`): mede modelos num servidor ARM (`bancada/roteiro.sh`).
+  Mudou `assets/prompts/revisao.txt` ou `SpokenForms`? Rode `bancada/final` e leia as respostas.
+- Lógica pura dá para testar aqui com `kotlinc` (pelo npm ou GitHub) e um JUnit de mentira.
 
 ```bash
-./gradlew :app:testReleaseUnitTest               # lógica (dicionário, SpokenText, catálogo, limpeza)
-./gradlew :app:testDebugUnitTest                 # + capturas de tela em app/build/screenshots/
-./gradlew :app:assembleRelease                   # APK (assinado com debug se não houver TECLADO_KEYSTORE_FILE)
-# Regere a verificação de dependências com um cache VAZIO (um cache antigo esconde entradas e a CI falha):
-GRADLE_USER_HOME=/tmp/gradle-limpo ./gradlew --write-verification-metadata sha256 help :app:assembleRelease :app:testReleaseUnitTest :app:testDebugUnitTest
-#   (copie antes o init script do espelho para /tmp/gradle-limpo/init.d/)
-python3 site/build.py --out _site --apk app/build/outputs/apk/release/app-release.apk
-python3 site/make_images.py      # depois do testDebugUnitTest: atualiza as capturas do site (precisa de Pillow)
-python3 site/build.py --artifact preview.html   # prévia de arquivo único (imagens embutidas)
+./gradlew :app:testDebugUnitTest                 # lógica e telas
+./gradlew :app:assembleRelease                   # APK (assinado com a chave de debug se não houver a oficial)
+# Dependência nova: regere a verificação com um cache VAZIO (um cache antigo esconde entradas e a CI falha)
+GRADLE_USER_HOME=/tmp/gradle-limpo ./gradlew --write-verification-metadata sha256 help :app:assembleRelease :app:testDebugUnitTest
+python3 tools/imagens_do_site.py app/build/screenshots   # atualiza as imagens do site e do README
 ```
-As capturas são renderizadas em `pt-rBR` com 8 GB de RAM simulados (ver `ScreenshotTest`).
-A primeira compilação nativa leva ~5 min (7 variantes de CPU do ggml + KleidiAI baixado do GitHub).
 
 ## Publicação e versões
 
-1. Atualize `version.properties` (ex.: 1.1.0) e adicione a seção `## 1.1.0 — AAAA-MM-DD` no topo do
-   `CHANGELOG.md` (itens com "- ").
-2. Faça push. O workflow `.github/workflows/android.yml` testa, compila, e — se os secrets de assinatura
-   existirem e a tag `v<versão>` ainda não existir — cria a release no GitHub e publica o site no branch
-   `gh-pages` com o APK, o SHA-256, `version.json` e `catalog/models.json`.
-3. O app instalado descobre a nova versão por `version.json` e avisa o usuário.
-- Site: `https://maisumfernando.github.io/C-/` (se o repositório for renomeado, atualize `core/ProjectInfo.kt`,
-  `site/build.py` e este arquivo). O GitHub Pages precisa estar ativo para o branch `gh-pages`.
-- Download estável: cada release também leva `Teclado-do-Fernando-Godinho.apk` (nome fixo), então
-  `https://github.com/maisumfernando/C-/releases/latest/download/Teclado-do-Fernando-Godinho.apk` sempre
-  baixa a versão mais nova. A prévia (artifact) e o README usam esse link; o site usa a cópia em `download/`.
-- O site é republicado quando sai uma versão nova, no branch padrão ou por execução manual.
-- **Cadastrar os secrets (dono):** GitHub → repositório → Settings → Secrets and variables → Actions →
-  New repository secret: `TECLADO_KEYSTORE_BASE64` (o conteúdo do arquivo .p12 em base64, do arquivo privado
-  da sessão 1) e `TECLADO_KEYSTORE_PASSWORD`. Depois: Actions → última execução → Re-run all jobs. Por fim,
-  Settings → Pages → Deploy from a branch → `gh-pages` / root.
+1. Atualize `version.properties` e escreva a seção `## X.Y.Z, AAAA-MM-DD` no topo do `CHANGELOG.md`. O primeiro parágrafo
+   aparece no aviso de versão nova dentro do app.
+2. Leve para `main`. Se a tag `vX.Y.Z` não existe e os testes passam, o workflow confere o certificado
+   (`tools/certificado.txt`) e cria o lançamento com o APK, o SHA-256 e `versao.json`.
+3. O app instalado lê `releases/latest/download/versao.json` e avisa.
+
+- Os secrets de assinatura existem (a CI publicou a 1.2.0). A chave é do dono; nunca peça nem abra.
+- `Teclado-do-Fernando-Godinho.apk` tem nome fixo: `releases/latest/download/` sempre leva à versão mais nova.
+- Site: `docs/` em `https://maisumfernando.github.io/C-/`. Precisa de Settings > Pages > Source: GitHub Actions. O app não
+  depende do site. Se o repositório for renomeado, os endereços `github.com` continuam por redirecionamento, mas os
+  `github.io` mudam: troque em `docs/`, `README.md` e aqui.
 
 ## Atualizar modelos (sem nova versão do app)
 
-Edite `catalog/models.json` (incremente `catalogVersion`) e publique o site. Cada entrada precisa de:
+Edite `catalog/models.json` em `main` (incremente `catalogVersion`). Cada entrada precisa de:
 `id, kind (speech|text), name, badge, description, repo (org confiável), revision (commit de 40 hex),
-file (.bin para voz, .gguf para texto), size, sha256, license, minRamGb, quality, speed` e opcional
-`supersedes` (ids que o novo modelo substitui — vira "Atualizar" no app).
-Pegue commit, tamanho e SHA-256 pela API: `https://huggingface.co/api/models/<repo>` (campo `sha`) e
-`https://huggingface.co/api/models/<repo>/tree/main` (campos `size` e `lfs.oid`).
-Organizações aceitas: ggerganov, ggml-org, unsloth, Qwen, google, openai (ver `ModelCatalog.trustedOrgs`).
-Para mudar a recomendação padrão ou a lista embutida, edite `ModelCatalog.kt`.
+file (.bin para voz, .gguf para texto), size, sha256, license, minRamGb, quality, speed` e, opcionais,
+`family` (whisper|parakeet, só voz) e `supersedes` (ids que o novo modelo substitui).
+Pegue commit, tamanho e SHA-256 pela API do Hugging Face (`/api/models/<repo>` e `/tree/main`).
+Organizações aceitas: ggerganov, ggml-org, unsloth, Qwen, google, openai (`ModelCatalog.trustedOrgs`).
+
+## Medições que decidiram a 2.0 (Neoverse-N2, 4 threads, dezembro de 2026)
+
+- Voz, 61 frases em português: Parakeet v3 q8 20x tempo real e 4,9% de erro (q4: 14x, 4,6%); Whisper small 5x e 8,9%;
+  Whisper Large v3 Turbo 0,6x e 18,5%, porque o contexto de áudio reduzido o fazia repetir frases (desligado para ele).
+- Texto: Gemma 4 E2B QAT + auxiliar 39,6 tokens/s; o Q4_0 antigo sem auxiliar, 20,4. Qwen 3.5 2B troca fatos, LFM3 1.7B
+  troca a pessoa gramatical, Qwen 0.8B inventa, Gemma Q2 inventa.
+- Atenção flash na CPU corta pela metade a leitura com contexto longo (67 contra 35 tokens/s): desligada. KleidiAI não ganha
+  do ggml puro: desligado. Copiar do texto junto com o auxiliar atrapalha (46% de acerto contra 73%).
 
 ## Decisões importantes (e por quê)
 
@@ -169,7 +146,10 @@ Para mudar a recomendação padrão ou a lista embutida, edite `ModelCatalog.kt`
   e as duas IAs ganham as variantes de CPU. A API do ggml usada pelo whisper é compatível (só adições).
 - `extractNativeLibs=true` (useLegacyPackaging): o ggml procura as variantes de CPU numa pasta.
 - Sem composing text: o teclado comita direto e acompanha a palavra atual; menos bugs em apps diversos.
-- Prompt de revisão com exemplos por estilo; o prefixo fica em cache (KV/snapshot), então só a fala é processada.
+- Revisão: o que dá para fazer com regra exata (`SpokenForms`) acontece antes da IA; a IA recebe exemplos por estilo, e o
+  começo fixo da conversa fica avaliado em memória e em disco (`no_backup/instrucoes/*.kv`).
+- O último trecho ditado nunca é revisado antes da hora: a frase seguinte pode corrigi-lo.
+- Ditado que termina sem o seu campo na tela vai para `pendingDictation` (chip na barra), nunca para outro campo.
 - Saída da IA validada; se suspeita, usa a limpeza por regras (`TranscriptCleaner.basicPolish`).
 - Segurar espaço = trackpad (pedido do dono, como no iPhone; dois dedos selecionam). Ditado só pelo
   microfone (toque, ou segure o microfone para falar). Segurar emoji = trocar de teclado. Setas só são
@@ -179,8 +159,8 @@ Para mudar a recomendação padrão ou a lista embutida, edite `ModelCatalog.kt`
   soma distância de posição + forma e subtrai a frequência; candidatos só com a 1ª e a última tecla perto do
   início e do fim. Teste com deslizes simulados: ~98% de acerto em 1º lugar. A palavra entra com espaço;
   as alternativas ficam na barra; apagar logo depois remove a palavra. Desligado em campos de senha.
-- Temas: `KeyboardThemeId` + `KeyboardPalette`. `ThemeContrastTest` reprova qualquer par de cores abaixo do
-  WCAG (texto 4,5:1, ícones 3:1), inclusive no esquema de cores do app.
+- Temas: `ui/theme/FgTheme.kt`, gerado das paletas do FG Launcher, vale para o teclado e para o app. `ThemeContrastTest`
+  reprova qualquer par de cores abaixo do WCAG (texto 4,5:1, ícones 3:1).
 - Ferramentas de IA nunca alteram o texto direto: o resultado vai para `ToolResult`/painel de prévia
   (substituir, inserir abaixo, copiar, descartar). Ferramentas de resposta usam só a mensagem que o
   usuário copiou (`clipboard.recent()`), nunca leem outros apps.
@@ -205,12 +185,14 @@ Para mudar a recomendação padrão ou a lista embutida, edite `ModelCatalog.kt`
   busca semântica nas respostas salvas (precisa de modelo de embeddings local), OCR de imagem escolhida
   pelo usuário (sem ML Kit, que envia métricas) e tradução com modelo dedicado (hoje a tradução usa o LLM).
 
-- Pedir ao dono os números do "Teste de velocidade" no Pura 80 Pro e calibrar `relativeCost`, os segmentos
-  e as recomendações de `ModelCatalog.recommended` com dados reais (e de celulares de 3–4 GB).
+- Pedir ao dono os números do "Teste de velocidade" no Pura 80 Pro e calibrar `relativeCost` e
+  `ModelCatalog.recommended` com dados reais (e de celulares de 3 e 4 GB).
+- Parakeet Ultra (Moondream) errou menos na medição (3,6%), mas a conversão disponível é de uma pessoa física, sem
+  procedência que dê para conferir. Usar quando uma organização confiável publicar, ou converter do original na CI.
+- Previsão da próxima palavra (precisa de uma lista de bigramas com licença aberta).
 - Testar em outros aparelhos (Samsung, celulares simples) e ajustar tempos.
-- Medir a qualidade da revisão de cada LLM com frases reais; ajustar `Prompts.kt`.
 - Traduzir a interface (mover textos para `strings.xml`).
-- Deslize: medir com uso real e ajustar pesos (`PRIOR_WEIGHT`, forma × posição); previsão da próxima palavra.
+- Deslize: medir com uso real e ajustar pesos (`PRIOR_WEIGHT`, forma × posição).
 - Layouts de outros idiomas, armeabi-v7a.
 - Aceleração por GPU/NPU (OpenCL Adreno, Vulkan) com fallback seguro.
 - Publicar na Google Play/AppGallery (metadados em `fastlane/metadata/android`).

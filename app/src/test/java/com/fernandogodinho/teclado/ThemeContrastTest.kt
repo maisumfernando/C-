@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.fernandogodinho.teclado.ime.ui.KeyboardColors
 import com.fernandogodinho.teclado.ime.ui.KeyboardPalette
+import com.fernandogodinho.teclado.ui.theme.FgTheme
+import com.fernandogodinho.teclado.ui.theme.colorScheme
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
@@ -46,13 +48,11 @@ class ThemeContrastTest {
         Triple("secundário/chip", c.textMuted to c.chip, 4.5),
         Triple("secundário/tecla de função", c.textMuted to c.functionKey, 3.0),
         Triple("sobre destaque", c.onAccent to c.accent, 4.5),
-        Triple("sobre seleção", c.onAccent to c.popupSelected, 4.5),
         Triple("destaque/painel", c.accent to c.surface, 3.0),
         Triple("destaque/fundo", c.accent to c.background, 3.0),
         Triple("destaque/chip", c.accent to c.chip, 3.0),
-        Triple("ícone do microfone", c.onMic to c.mic, 4.5),
-        Triple("microfone/fundo", c.mic to c.background, 3.0),
-        Triple("erro/painel", c.recording to c.surface, 4.5),
+        Triple("erro/painel", c.danger to c.surface, 4.5),
+        Triple("erro/fundo", c.danger to c.background, 4.5),
         Triple("gravação/fundo", c.recording to c.background, 3.0),
         Triple("ícone branco/gravação", Color.White to c.recording, 3.0),
     )
@@ -70,7 +70,7 @@ class ThemeContrastTest {
 
     @Test
     fun appColorSchemesAreLegible() {
-        val failures = listOf("claro" to com.fernandogodinho.teclado.ui.theme.Light, "escuro" to com.fernandogodinho.teclado.ui.theme.Dark)
+        val failures = FgTheme.entries.flatMap { listOf("${it.label} claro" to colorScheme(it.day), "${it.label} escuro" to colorScheme(it.night)) }
             .flatMap { (name, s) ->
                 listOf(
                     Triple("texto/fundo", s.onSurface to s.background, 7.0),

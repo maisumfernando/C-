@@ -1,5 +1,6 @@
 package com.fernandogodinho.teclado.tv
 
+import com.fernandogodinho.teclado.ui.theme.Ic
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -22,15 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -86,7 +81,7 @@ class TvKeyboardActivity : ComponentActivity() {
         getSystemService(android.app.NotificationManager::class.java).cancel(TvLinkService.REQUEST_ID)
         setContent {
             val settings by app.settings.settings.collectAsState()
-            TecladoTheme(settings.theme) {
+            TecladoTheme(settings.theme, settings.keyboardTheme) {
                 TvKeyboardScreen(
                     requested = tvName,
                     initial = initialText,
@@ -161,7 +156,7 @@ private fun TvKeyboardScreen(requested: String?, initial: String, onPairNew: () 
             Box(
                 Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Tv, null, tint = MaterialTheme.colorScheme.primary) }
+            ) { Icon(Ic.tv, null, tint = MaterialTheme.colorScheme.primary) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Digitar na TV", style = MaterialTheme.typography.titleMedium)
@@ -179,7 +174,7 @@ private fun TvKeyboardScreen(requested: String?, initial: String, onPairNew: () 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Fechar") }
+            IconButton(onClick = onClose) { Icon(Ic.x, "Fechar") }
         }
 
         val name = chosen
@@ -191,7 +186,7 @@ private fun TvKeyboardScreen(requested: String?, initial: String, onPairNew: () 
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Spacer(Modifier.heightIn(min = 16.dp))
-                Button(onClick = onPairNew, shape = RoundedCornerShape(14.dp)) { Text("Parear uma TV") }
+                Button(onClick = onPairNew) { Text("Parear uma TV") }
             }
             name == null -> {
                 Spacer(Modifier.heightIn(min = 16.dp))
@@ -199,13 +194,13 @@ private fun TvKeyboardScreen(requested: String?, initial: String, onPairNew: () 
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(MaterialTheme.shapes.medium)
                             .clickable { chosen = p.name }
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Outlined.Tv, null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Ic.tv, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
                         Text(p.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     }
@@ -233,20 +228,20 @@ private fun TvKeyboardScreen(requested: String?, initial: String, onPairNew: () 
                     onValueChange = { field = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).focusRequester(focus),
                     placeholder = { Text("O que você digitar aqui aparece na TV") },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = MaterialTheme.shapes.medium,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { scope.launch { tv.key(name, TvKey.ENTER) } }),
                 )
                 Spacer(Modifier.heightIn(min = 12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { scope.launch { tv.key(name, TvKey.ENTER) } }, shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.AutoMirrored.Outlined.Send, null, modifier = Modifier.size(18.dp))
+                    Button(onClick = { scope.launch { tv.key(name, TvKey.ENTER) } }) {
+                        Icon(Ic.sendLine, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Enviar")
                     }
                     if (tv.platformOf(name) != TvPlatform.LG) {
-                        FilledTonalButton(onClick = { scope.launch { tv.key(name, TvKey.BACK) } }, shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, modifier = Modifier.size(18.dp))
+                        FilledTonalButton(onClick = { scope.launch { tv.key(name, TvKey.BACK) } }) {
+                            Icon(Ic.back, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Voltar")
                         }

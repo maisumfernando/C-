@@ -13,7 +13,7 @@ import android.view.inputmethod.InputConnection
  * The copy is limited to a few hundred characters, lives in memory only and is not kept at all in
  * private fields.
  */
-class Field(private val connection: () -> InputConnection?) {
+class Field(private val clock: () -> Long = SystemClock::uptimeMillis, private val connection: () -> InputConnection?) {
 
     private val text = StringBuilder()
     /** True when [text] is known to match the field. */
@@ -80,7 +80,7 @@ class Field(private val connection: () -> InputConnection?) {
      * True when the app never confirmed an edit: it refused or altered the text (length limits,
      * masks for phone numbers…). The copy is then dropped.
      */
-    fun checkUnconfirmed(now: Long = SystemClock.uptimeMillis()): Boolean {
+    fun checkUnconfirmed(now: Long = clock()): Boolean {
         if (expected.isEmpty() || now - lastEditAt < CONFIRM_MS) return false
         forget()
         return true
@@ -121,7 +121,7 @@ class Field(private val connection: () -> InputConnection?) {
     }
 
     private fun written(removed: Int, added: String) {
-        lastEditAt = SystemClock.uptimeMillis()
+        lastEditAt = clock()
         if (known) {
             text.setLength((text.length - removed).coerceAtLeast(0))
             text.append(added)

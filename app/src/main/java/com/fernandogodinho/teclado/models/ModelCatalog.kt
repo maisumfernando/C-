@@ -205,8 +205,8 @@ object ModelCatalog {
             sha256 = "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
             license = "Apache 2.0",
             minRamGb = 8,
-            quality = 5,
-            speed = 3,
+            quality = 4,
+            speed = 2,
         ),
         ModelSpec(
             id = "qwen3.5-2b-q4",
@@ -250,6 +250,10 @@ object ModelCatalog {
     val all: List<ModelSpec> get() = builtIn + remote
     val speechModels: List<ModelSpec> get() = all.filter { it.kind == ModelKind.SPEECH }
     val textModels: List<ModelSpec> get() = all.filter { it.kind == ModelKind.TEXT }
+
+    /** What the lists show: old files appear only to those who still have them. */
+    fun offered(kind: ModelKind, installed: Set<String>): List<ModelSpec> =
+        all.filter { it.kind == kind && (!it.retired || it.id in installed) }
 
     /** Everything that can be on disk: the models and their companions. */
     val files: List<ModelSpec> get() = all.flatMap { listOfNotNull(it, it.companion) }

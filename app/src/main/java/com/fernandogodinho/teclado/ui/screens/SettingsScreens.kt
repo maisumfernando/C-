@@ -1,15 +1,27 @@
 package com.fernandogodinho.teclado.ui.screens
 
+import com.fernandogodinho.teclado.ui.theme.Ic
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import com.fernandogodinho.teclado.ime.ui.KeyboardThemeId
 import com.fernandogodinho.teclado.ime.ui.KeyboardPalette
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.shape.CircleShape
+import com.fernandogodinho.teclado.models.SpeechFamily
+import com.fernandogodinho.teclado.ui.theme.FgTheme
+import com.fernandogodinho.teclado.ui.theme.isDark
+import com.fernandogodinho.teclado.ui.components.SectionNote
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,15 +41,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.Height
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Spellcheck
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
@@ -63,7 +66,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.fernandogodinho.teclado.BuildConfig
@@ -123,64 +125,52 @@ fun DictationSettingsScreen(onBack: () -> Unit) {
             DictationLanguage.entries.forEach { lang ->
                 RadioRow(
                     lang.label,
-                    if (lang == DictationLanguage.PT) "Melhor precisão para português; termos em inglês continuam reconhecidos" else null,
+                    if (lang == DictationLanguage.PT) "Termos em inglês no meio da frase também são entendidos" else null,
                     selected = s.language == lang,
                 ) { repo.setLanguage(lang) }
             }
         }
 
-        SectionTitle("Comportamento")
+        SectionTitle("Enquanto você fala")
         SettingsGroup {
-            SwitchRow(
-                "Inserir automaticamente",
-                "Ao concluir, o texto revisado entra direto no campo. Desligue para revisar antes de inserir.",
-                s.autoInsert,
-            ) { repo.setAutoInsert(it) }
+            SwitchRow("Revisar enquanto falo", "Em textos longos, as primeiras frases já ficam prontas antes de você terminar.", s.reviseWhileSpeaking) { repo.setReviseWhileSpeaking(it) }
             GroupDivider()
-            SwitchRow(
-                "Adaptar o tom ao aplicativo",
-                "Mensagens (WhatsApp, Telegram…) ficam leves e diretas; e-mails e documentos, formais.",
-                s.adaptToneToApp,
-            ) { repo.setAdaptToneToApp(it) }
-            GroupDivider()
-            SwitchRow(
-                "Transcrever durante as pausas",
-                "Adianta a transcrição enquanto você fala, para o texto ficar pronto quase na hora.",
-                s.pauseToTranscribe,
-            ) { repo.setPauseToTranscribe(it) }
-            GroupDivider()
-            SwitchRow(
-                "Transcrição acelerada",
-                "Processa só o áudio necessário em vez de janelas fixas de 30 s. Mais rápido; se algo parecer errado, a transcrição é refeita automaticamente.",
-                s.fastTranscription,
-            ) { repo.setFastTranscription(it) }
+            SwitchRow("Escrever durante as pausas", "Fecha cada frase quando você respira. Desligue se as suas pausas estiverem cortando ideias.", s.pauseToTranscribe) { repo.setPauseToTranscribe(it) }
         }
 
-        SectionTitle("Memória")
+        SectionTitle("Quando você termina")
         SettingsGroup {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Icons.Outlined.Timer)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Manter modelos carregados", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Por ${s.keepModelsLoadedMinutes} min após o último uso. Mais tempo = respostas instantâneas; menos tempo = mais memória livre.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                var v by remember(s.keepModelsLoadedMinutes) { mutableFloatStateOf(s.keepModelsLoadedMinutes.toFloat()) }
-                Slider(
-                    value = v,
-                    onValueChange = { v = it },
-                    onValueChangeFinished = { repo.setKeepLoadedMinutes(v.toInt()) },
-                    valueRange = 1f..30f,
-                    steps = 28,
-                )
+            SwitchRow("Inserir direto no campo", "Desligue para ler antes de inserir.", s.autoInsert) { repo.setAutoInsert(it) }
+            GroupDivider()
+            SwitchRow("Adaptar o tom ao aplicativo", "Leve no WhatsApp e no Telegram, formal no e-mail e nos documentos.", s.adaptToneToApp) { repo.setAdaptToneToApp(it) }
+        }
+
+        SectionTitle("Memória e rapidez")
+        SettingsGroup {
+            SwitchRow("Deixar a voz pronta", "Carrega o modelo de voz assim que o teclado abre, para o ditado começar na hora.", s.keepReady) { repo.setKeepReady(it) }
+            GroupDivider()
+            SliderRow(
+                "Guardar os modelos por ${s.keepModelsLoadedMinutes} min",
+                "Depois do último uso. Menos tempo libera memória; mais tempo evita recarregar.",
+                s.keepModelsLoadedMinutes.toFloat(), 1f..60f, onChange = { repo.setKeepLoadedMinutes(it.roundToInt()) },
+            ) { "Guardar os modelos por ${it.roundToInt()} min" }
+            val speech = app.engines.selectedSpeechModel(s)
+            if (speech?.family == SpeechFamily.WHISPER) {
+                GroupDivider()
+                SwitchRow("Whisper acelerado", "Processa só o trecho falado em vez de janelas de 30 segundos.", s.fastTranscription) { repo.setFastTranscription(it) }
             }
         }
+    }
+}
+
+/** A value on a scale. [label] describes the value under the finger while it moves. */
+@Composable
+private fun SliderRow(title: String, subtitle: String?, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, onChange: (Float) -> Unit, label: (Float) -> String = { title }) {
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+        var v by remember(value) { mutableFloatStateOf(value) }
+        Text(label(v), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Slider(value = v, onValueChange = { v = it }, onValueChangeFinished = { onChange(v) }, valueRange = range, steps = steps)
     }
 }
 
@@ -189,24 +179,14 @@ private fun StyleExample(style: PolishStyle) {
     val scheme = MaterialTheme.colorScheme
     val input = "é então tipo amanhã eu vou chegar mais tarde né porque tenho médico às dez não pera às onze"
     val output = when (style) {
-        PolishStyle.FORMAL -> "Amanhã chegarei mais tarde, pois tenho uma consulta médica às onze horas."
-        PolishStyle.NATURAL -> "Amanhã eu vou chegar mais tarde, porque tenho médico às onze."
-        PolishStyle.MESSAGE -> "Amanhã vou chegar mais tarde, porque tenho médico às 11h."
-        PolishStyle.OFF -> "É então tipo amanhã eu vou chegar mais tarde porque tenho médico às dez não pera às onze."
+        PolishStyle.FORMAL -> "Amanhã chegarei mais tarde, pois tenho uma consulta médica às 11h."
+        PolishStyle.NATURAL -> "Amanhã eu vou chegar mais tarde, porque tenho médico às 11h."
+        PolishStyle.MESSAGE -> "Amanhã vou chegar mais tarde. Tenho médico às 11h."
+        PolishStyle.OFF -> "Tipo amanhã eu vou chegar mais tarde porque tenho médico às 11h."
     }
-    Column(
-        Modifier
-            .padding(top = 10.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(scheme.surfaceContainer)
-            .padding(14.dp),
-    ) {
-        Text("Você fala", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+    Column(Modifier.padding(horizontal = 6.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("“$input”", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        Gap(10)
-        Text("O teclado escreve", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
-        Text(output, style = MaterialTheme.typography.bodyLarge)
+        Crossfade(output, label = "exemplo") { Text(it, style = MaterialTheme.typography.titleLarge) }
     }
 }
 
@@ -216,118 +196,52 @@ fun KeyboardSettingsScreen(onBack: () -> Unit) {
     val s by app.settings.settings.collectAsState()
     val repo = app.settings
     SettingsPage("Teclado", onBack) {
-        SectionTitle("Aparência")
-        SettingsGroup {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Icons.Outlined.Palette)
-                    Spacer(Modifier.width(14.dp))
-                    Text("Claro ou escuro", style = MaterialTheme.typography.bodyLarge)
-                }
-                Gap(12)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { i, mode ->
-                        SegmentedButton(
-                            selected = s.theme == mode,
-                            onClick = { repo.setTheme(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
-                        ) { Text(mode.label) }
-                    }
-                }
+        Gap(6)
+        KeyboardThemePicker(selected = s.keyboardTheme, dark = isDark(s.theme)) { repo.setKeyboardTheme(it) }
+        Gap(18)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEachIndexed { i, mode ->
+                SegmentedButton(selected = s.theme == mode, onClick = { repo.setTheme(mode) }, shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)) { Text(mode.label) }
             }
-            GroupDivider()
-            Column(Modifier.padding(16.dp)) {
-                Text("Tema do teclado", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "O Clássico acompanha o claro/escuro acima; os outros têm cores próprias. Todos foram conferidos para manter o texto legível.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Gap(12)
-                val dark = when (s.theme) {
-                    ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.DARK -> true
-                }
-                KeyboardThemePicker(selected = s.keyboardTheme, dark = dark) { repo.setKeyboardTheme(it) }
-            }
-            GroupDivider()
-            Column(Modifier.padding(16.dp)) {
-                var h by remember(s.keyboardHeight) { mutableFloatStateOf(s.keyboardHeight) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Icons.Outlined.Height)
-                    Spacer(Modifier.width(14.dp))
-                    Text("Altura do teclado · ${(h * 100).roundToInt()}%", style = MaterialTheme.typography.bodyLarge)
-                }
-                Slider(
-                    value = h,
-                    onValueChange = { h = it },
-                    onValueChangeFinished = { repo.setKeyboardHeight(h) },
-                    valueRange = MIN_KEYBOARD_HEIGHT..1f,
-                    steps = 5,
-                )
-                Text(
-                    "100% é o tamanho completo, ajustado à tela do seu celular. Diminua para um teclado mais compacto.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            GroupDivider()
-            SwitchRow(
-                "Digitação por deslize",
-                "Deslize o dedo pelas letras sem soltar e solte no fim da palavra. As outras opções aparecem na barra; apagar logo depois remove a palavra inteira.",
-                s.swipeTyping,
-            ) { repo.setSwipeTyping(it) }
-            GroupDivider()
-            SwitchRow(
-                "Barra de espaço como trackpad",
-                "Toque e segure o espaço: o teclado inteiro vira um trackpad para mover o cursor pelo texto. Deslizar o espaço para os lados também move o cursor. Para trocar de teclado, segure o botão de emoji.",
-                s.spaceTrackpad,
-            ) { repo.setSpaceTrackpad(it) }
-            GroupDivider()
-            SwitchRow("Fileira de números", "Mostra os números acima das letras", s.numberRow) { repo.setNumberRow(it) }
-            GroupDivider()
-            SwitchRow("Prévia ao tocar", "Mostra a letra ampliada acima do dedo", s.keyPopup) { repo.setKeyPopup(it) }
         }
 
-        SectionTitle("Sensação")
+        SectionTitle("Teclas")
         SettingsGroup {
-            SwitchRow("Vibração ao tocar", null, s.haptics) { repo.setHaptics(it) }
+            SliderRow("Altura", null, s.keyboardHeight, MIN_KEYBOARD_HEIGHT..1f, steps = 5, onChange = { repo.setKeyboardHeight(it) }) { "Altura: ${(it * 100).roundToInt()}%" }
+            GroupDivider()
+            SwitchRow("Fileira de números", null, s.numberRow) { repo.setNumberRow(it) }
+            GroupDivider()
+            SwitchRow("Letra ampliada ao tocar", null, s.keyPopup) { repo.setKeyPopup(it) }
+            GroupDivider()
+            SwitchRow("Vibrar ao tocar", null, s.haptics) { repo.setHaptics(it) }
             GroupDivider()
             SwitchRow("Som ao tocar", null, s.sound) { repo.setSound(it) }
+        }
+
+        SectionTitle("Gestos")
+        SettingsGroup {
+            SwitchRow("Deslizar para escrever", "Passe o dedo pelas letras sem soltar. Apagar logo depois remove a palavra inteira.", s.swipeTyping) { repo.setSwipeTyping(it) }
             GroupDivider()
-            Column(Modifier.padding(16.dp)) {
-                Text("Tempo do toque longo · ${s.longPressDelayMs} ms", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "Segure uma tecla para ver acentos e símbolos (ex.: segure “a” para á, ã, â).",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                var d by remember(s.longPressDelayMs) { mutableFloatStateOf(s.longPressDelayMs.toFloat()) }
-                Slider(value = d, onValueChange = { d = it }, onValueChangeFinished = { repo.setLongPressDelay(d.toInt()) }, valueRange = 150f..700f)
-            }
+            SwitchRow("Segurar o espaço move o cursor", "O teclado inteiro vira um trackpad; um segundo dedo seleciona. Para trocar de teclado, segure o emoji.", s.spaceTrackpad) { repo.setSpaceTrackpad(it) }
+            GroupDivider()
+            SliderRow("Toque longo", "Quanto tempo segurar uma tecla para ver os acentos.", s.longPressDelayMs.toFloat(), 150f..700f, onChange = { repo.setLongPressDelay(it.roundToInt()) }) { "Toque longo: ${it.roundToInt()} ms" }
         }
 
         SectionTitle("Correção e sugestões")
         SettingsGroup {
-            SwitchRow("Sugestões de palavras", "Completa e sugere palavras enquanto você digita", s.suggestions, Icons.Outlined.Spellcheck) { repo.setSuggestions(it) }
+            SwitchRow("Sugestões de palavras", "Segure uma sugestão para o teclado esquecê-la.", s.suggestions) { repo.setSuggestions(it) }
             GroupDivider()
-            SwitchRow("Correção automática", "Corrige erros de digitação e acentos ao tocar em espaço (“nao” → “não”). Toque em apagar para desfazer.", s.autoCorrect) { repo.setAutoCorrect(it) }
+            SwitchRow("Correção automática", "Acentos e letras trocadas, ao terminar a palavra. Apagar logo depois desfaz.", s.autoCorrect) { repo.setAutoCorrect(it) }
             GroupDivider()
             SwitchRow("Maiúsculas automáticas", "No início das frases", s.autoCapitalize) { repo.setAutoCapitalize(it) }
             GroupDivider()
-            SwitchRow("Ponto com espaço duplo", "Dois toques no espaço inserem “. ”", s.doubleSpacePeriod) { repo.setDoubleSpacePeriod(it) }
+            SwitchRow("Ponto com espaço duplo", null, s.doubleSpacePeriod) { repo.setDoubleSpacePeriod(it) }
         }
 
         SectionTitle("Uma mão")
         SettingsGroup {
-            Column(Modifier.padding(16.dp)) {
-                Text("Modo uma mão", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "Deixa o teclado mais estreito e encostado em um lado da tela. Também pode ser ligado pelo ícone de mão na barra do teclado.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Column(Modifier.padding(18.dp)) {
+                Text("Encosta as teclas em um lado da tela. Também liga pela barra do teclado.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Gap(12)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     OneHandedMode.entries.forEachIndexed { i, mode ->
@@ -341,35 +255,30 @@ fun KeyboardSettingsScreen(onBack: () -> Unit) {
             }
         }
 
-        SectionTitle("Privacidade ao digitar")
+        SectionTitle("Privacidade")
         SettingsGroup {
             SwitchRow(
                 "Modo privado automático",
-                "Liga sozinho em abas anônimas de qualquer navegador e em apps de privacidade (Firefox Focus, DuckDuckGo, Tor, Signal, gerenciadores de senha…). " +
-                    "Nele, nada é aprendido nem guardado. Para outros apps e sites, use o botão de óculos na barra do teclado.",
+                "Liga em abas anônimas, no Signal, no Tor e em gerenciadores de senha: nada é aprendido nem guardado. Nos outros, use o botão da barra.",
                 s.autoPrivateApps,
             ) { repo.setAutoPrivateApps(it) }
             GroupDivider()
             SwitchRow(
                 "Aprender palavras novas",
-                "Guarda no aparelho as palavras que você mantém. Nunca em campos de senha ou abas anônimas.",
+                "As que você mantém mesmo quando o teclado sugere outra. Ficam só neste celular.",
                 s.learnWords,
             ) { repo.setLearnWords(it) }
             GroupDivider()
             SwitchRow(
                 "Sugerir colar o que acabou de copiar",
-                "Por 3 minutos, mostra um atalho para colar. Em campos de código, oferece só o código (ex.: SMS ou e-mail de verificação).",
+                "Um atalho por 3 minutos. Em campos de código, oferece só o código.",
                 s.smartPaste,
             ) { repo.setSmartPaste(it) }
-        }
-
-        SectionTitle("Área de transferência")
-        SettingsGroup {
+            GroupDivider()
             SwitchRow(
-                "Histórico de cópias",
-                "Guarda os últimos textos copiados só na memória, por até 1 hora. Senhas e campos anônimos são ignorados.",
+                "Guardar o que foi copiado",
+                "Só na memória e por até uma hora. Senhas nunca entram.",
                 s.clipboardHistory,
-                Icons.Outlined.ContentPaste,
             ) { repo.setClipboardHistory(it) }
         }
     }
@@ -386,9 +295,9 @@ fun VocabularyScreen(onBack: () -> Unit) {
         input.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.forEach { app.settings.addVocabulary(it) }
         input = ""
     }
-    SettingsPage("Vocabulário pessoal", onBack) {
+    SettingsPage("Vocabulário", onBack) {
         Text(
-            "Ensine ao teclado nomes de pessoas, empresas, produtos e jargões. Eles orientam a transcrição, a revisão por IA e as sugestões do teclado.",
+            "Nomes de pessoas, empresas, produtos e siglas. O ditado, a revisão e as sugestões passam a escrevê-los do seu jeito.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp),
@@ -398,14 +307,14 @@ fun VocabularyScreen(onBack: () -> Unit) {
             value = input,
             onValueChange = { input = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Ex.: Ana Luíza, Kubernetes, Itaú") },
+            placeholder = { Text("Ana Luíza, Kubernetes, Itaú") },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.medium,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { add() }),
             trailingIcon = { TextButton(onClick = add, enabled = input.isNotBlank()) { Text("Adicionar") } },
         )
-        SectionTitle("Seus termos · ${s.vocabulary.size}")
+        SectionTitle("Seus termos")
         if (s.vocabulary.isEmpty()) {
             Text("Nenhum termo ainda.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
         } else {
@@ -415,14 +324,14 @@ fun VocabularyScreen(onBack: () -> Unit) {
                         selected = false,
                         onClick = { app.settings.removeVocabulary(term) },
                         label = { Text(term) },
-                        trailingIcon = { Icon(Icons.Outlined.Close, "Remover", modifier = Modifier.size(16.dp)) },
+                        trailingIcon = { Icon(Ic.x, "Remover", modifier = Modifier.size(16.dp)) },
                     )
                 }
             }
         }
-        SectionTitle("Palavras aprendidas · ${learned.size}")
+        SectionTitle("Aprendidas enquanto você digita")
         Text(
-            "Palavras que você digitou e manteve mesmo quando o teclado sugeria outra. Toque para esquecer.",
+            if (learned.isEmpty()) "As palavras que você mantiver quando o teclado sugerir outra aparecem aqui." else "Toque em uma para esquecer.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
@@ -448,27 +357,18 @@ fun AboutScreen(onBack: () -> Unit) {
         }
     }
     SettingsPage("Privacidade e sobre", onBack) {
-        SectionTitle("Privacidade")
-        SettingsGroup {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-                IconBadge(Icons.Outlined.Lock)
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    "O teclado processa voz e texto inteiramente no seu aparelho. O áudio é mantido apenas na memória durante o ditado e descartado em seguida. " +
-                        "A única conexão com a internet é o download dos modelos, feito diretamente do Hugging Face e verificado por SHA-256. " +
-                        "Se você usar o Teclado na TV, só o texto escrito na tela “Digitar na TV” vai para a sua TV, direto pela rede Wi-Fi da casa. " +
-                        "Não há contas, anúncios, telemetria ou envio de dados.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
+        Text("O que você fala e escreve fica no celular.", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 6.dp, top = 6.dp, end = 6.dp, bottom = 12.dp))
+        SectionNote(
+            "O áudio existe só na memória, enquanto você dita, e é apagado em seguida. A internet serve para baixar os modelos e, se você deixar, para saber se há versão nova. " +
+                "O que você escreve em “Digitar na TV” vai direto para a sua TV, pelo Wi-Fi de casa. Não há conta, anúncio nem coleta de dados.",
+        )
         SectionTitle("Atualizações")
         val app = context.tecladoApp
         val st by app.settings.settings.collectAsState()
         SettingsGroup {
             SwitchRow(
                 "Procurar atualizações",
-                "A cada poucos dias, consulta o site oficial por novos modelos e versões. Nada é baixado nem instalado sem você tocar.",
+                "De tempos em tempos, no site oficial. Nada é baixado sem você tocar.",
                 st.checkUpdates,
             ) { app.settings.setCheckUpdates(it) }
         }
@@ -476,13 +376,16 @@ fun AboutScreen(onBack: () -> Unit) {
         SectionTitle("Créditos")
         SettingsGroup {
             listOf(
-                "whisper.cpp e llama.cpp" to "ggml-org · MIT",
-                "Whisper" to "OpenAI · MIT",
-                "Gemma 4" to "Google · Apache 2.0",
-                "Qwen 3.5" to "Alibaba Qwen · Apache 2.0",
-                "Silero VAD" to "Silero Team · MIT",
-                "Lista de palavras" to "FrequencyWords (Hermit Dave) · CC BY-SA 4.0",
-                "Emojis" to "Unicode · Unicode License",
+                "whisper.cpp e llama.cpp" to "ggml-org, MIT",
+                "Parakeet v3" to "NVIDIA, CC BY 4.0",
+                "Whisper" to "OpenAI, MIT",
+                "Gemma 4" to "Google, Apache 2.0",
+                "Qwen 3.5" to "Alibaba Qwen, Apache 2.0",
+                "Silero VAD" to "Silero Team, MIT",
+                "Lista de palavras" to "FrequencyWords (Hermit Dave), CC BY-SA 4.0",
+                "Red Hat Display e Text" to "Red Hat, SIL OFL 1.1",
+                "Phosphor Icons" to "MIT",
+                "Emojis" to "Unicode, Unicode License",
             ).forEachIndexed { i, (name, detail) ->
                 if (i > 0) GroupDivider()
                 Column(
@@ -495,17 +398,17 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
             }
         }
-        SectionTitle("Sistema")
+        SectionTitle("Este celular")
         SettingsGroup {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-                IconBadge(Icons.Outlined.Memory)
+                IconBadge(Ic.cpu)
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text("${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
                     Gap(4)
                     Text(
                         info.ifEmpty { "Carregando…" },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -522,62 +425,41 @@ fun AboutScreen(onBack: () -> Unit) {
 }
 
 
-/** Grid of small keyboard previews, one per theme. */
+/** Small keyboards to choose from, one per theme, side by side. */
 @Composable
-fun KeyboardThemePicker(selected: KeyboardThemeId, dark: Boolean, onSelect: (KeyboardThemeId) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        KeyboardThemeId.entries.forEach { id ->
-            val c = KeyboardPalette.of(id, dark)
-            val isSelected = id == selected
+fun KeyboardThemePicker(selected: FgTheme, dark: Boolean, onSelect: (FgTheme) -> Unit) {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (selected.ordinal - 1).coerceAtLeast(0))
+    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 2.dp)) {
+        items(FgTheme.entries) { theme ->
+            val c = remember(theme, dark) { KeyboardPalette.of(theme, dark) }
+            val chosen = theme == selected
+            val ring by animateDpAsState(if (chosen) 3.dp else 0.dp, label = "escolhido")
             Column(
                 Modifier
-                    .width(96.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSelect(id) },
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .width(148.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .selectable(chosen, role = Role.RadioButton) { onSelect(theme) }
+                    .background(c.background)
+                    .border(ring, if (chosen) c.accent else Color.Transparent, RoundedCornerShape(24.dp))
+                    .padding(13.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(
-                            if (isSelected) 2.5.dp else 1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(14.dp),
-                        )
-                        .background(c.background)
-                        .padding(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Box(Modifier.size(14.dp).clip(CircleShape).background(c.mic))
-                    }
-                    repeat(2) { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            repeat(5) { i ->
-                                Box(
-                                    Modifier.weight(1f).height(13.dp).clip(RoundedCornerShape(3.dp)).background(c.key),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (row == 0 && i < 3) {
-                                        Text("abc"[i].toString(), color = c.text, fontSize = 8.sp, lineHeight = 9.sp)
-                                    }
-                                }
-                            }
+                Text(theme.label, color = c.text, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(theme.note, color = c.textMuted, style = MaterialTheme.typography.labelSmall, maxLines = 2, minLines = 2)
+                Gap(4)
+                val key = @Composable { weight: Float, color: Color, letter: String, scope: RowScope ->
+                    with(scope) {
+                        Box(Modifier.weight(weight).height(22.dp).clip(RoundedCornerShape(6.dp)).background(color), contentAlignment = Alignment.Center) {
+                            if (letter.isNotEmpty()) Text(letter, color = c.text, style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.weight(1f).height(13.dp).clip(RoundedCornerShape(3.dp)).background(c.functionKey))
-                        Box(Modifier.weight(3f).height(13.dp).clip(RoundedCornerShape(3.dp)).background(c.key))
-                        Box(Modifier.weight(1f).height(13.dp).clip(RoundedCornerShape(3.dp)).background(c.accent))
-                    }
                 }
-                Gap(6)
-                Text(
-                    id.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
+                listOf("qwert", "asdfg").forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { row.forEach { key(1f, c.key, it.toString(), this) } } }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    key(1.2f, c.functionKey, "", this)
+                    key(2.8f, c.key, "", this)
+                    key(1.2f, c.accent, "", this)
+                }
             }
         }
     }

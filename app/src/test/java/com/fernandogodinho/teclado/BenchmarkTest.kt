@@ -72,8 +72,8 @@ class BenchmarkTest {
     @Test
     fun combinationsEstimateUninstalledModelsFromMeasuredOnes() {
         val combos = BenchmarkMath.combinations(report, ModelCatalog.speechModels, ModelCatalog.textModels)
-        // 3 speech models × (4 text models + no revision)
-        assertEquals(15, combos.size)
+        // Every speech model with every text model, plus no revision.
+        assertEquals(ModelCatalog.speechModels.size * (ModelCatalog.textModels.size + 1), combos.size)
         val measured = combos.single { it.speech.id == "whisper-small-q8" && it.text?.id == "gemma-4-e2b-q4" }
         assertTrue(measured.measured)
         assertEquals(0.95, measured.speechAccuracy!!, 1e-9)
@@ -93,8 +93,8 @@ class BenchmarkTest {
         val fastest = badges.entries.single { it.value == BenchmarkMath.Badge.FASTEST }.key
         val best = badges.entries.single { it.value == BenchmarkMath.Badge.BEST }.key
         assertEquals(combos.first(), fastest)
-        assertEquals("qwen3.5-4b-q4", best.text?.id)
-        assertEquals("whisper-large-v3-turbo-q5", best.speech.id)
+        assertEquals("gemma-4-e2b-qat", best.text?.id)
+        assertEquals("parakeet-v3-q8", best.speech.id)
     }
 
     @Test

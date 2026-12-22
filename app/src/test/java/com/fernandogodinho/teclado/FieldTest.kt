@@ -33,7 +33,7 @@ class FieldTest {
         } as InputConnection
     }
 
-    private fun open(app: App) = Field { app.ic }.apply { start(app.cursor, app.cursor, app.text) }
+    private fun open(app: App) = Field(clock = { 0 }) { app.ic }.apply { start(app.cursor, app.cursor, app.text) }
 
     @Test fun typingNeverAsksTheApp() {
         val app = App("Olá")
@@ -82,7 +82,7 @@ class FieldTest {
 
     @Test fun privateFieldsAreNotRemembered() {
         val app = App("segredo")
-        val f = Field { app.ic }.apply { remember = false; start(7, 7, app.text) }
+        val f = Field(clock = { 0 }) { app.ic }.apply { remember = false; start(7, 7, app.text) }
         f.commit("1")
         assertEquals("o1", f.before(2))
         assertEquals(1, app.questions)

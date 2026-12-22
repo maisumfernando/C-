@@ -1,11 +1,16 @@
 package com.fernandogodinho.teclado.ime.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,17 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AlternateEmail
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Calculate
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,11 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fernandogodinho.teclado.engine.ToolMode
 import com.fernandogodinho.teclado.engine.WritingTool
 import com.fernandogodinho.teclado.ime.KeyboardController
@@ -51,48 +48,26 @@ import com.fernandogodinho.teclado.ime.SmartChip
 import com.fernandogodinho.teclado.ime.SmartKind
 import com.fernandogodinho.teclado.tecladoApp
 import com.fernandogodinho.teclado.ui.MainActivity
+import com.fernandogodinho.teclado.ui.theme.Ic
 
 /** Calculator results, conversions, saved replies, reminders and e-mail domains, one tap each. */
 @Composable
 fun SmartChipRow(chips: List<SmartChip>) {
-    val colors = LocalKeyboardColors.current
     Row(
-        Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(start = 4.dp),
+        Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(start = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         chips.forEach { chip ->
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.chip)
-                    .clickable { chip.action() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val icon = when (chip.kind) {
-                    SmartKind.CALCULATOR -> Icons.Outlined.Calculate
-                    SmartKind.CONVERSION -> Icons.Outlined.Straighten
-                    SmartKind.SNIPPET -> Icons.Outlined.BookmarkBorder
-                    SmartKind.REMINDER -> Icons.Outlined.Schedule
-                    SmartKind.EMAIL_DOMAIN -> Icons.Outlined.AlternateEmail
-                }
-                Icon(icon, null, tint = colors.accent, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    chip.label.removePrefix("⏰ ").removePrefix("↳ ").removePrefix("🔒 "),
-                    color = colors.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 260.dp),
-                )
-                if (chip.label.startsWith("🔒")) {
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Outlined.Lock, "Protegido", tint = colors.textMuted, modifier = Modifier.size(13.dp))
-                }
+            val icon = when {
+                chip.label.startsWith("🔒") -> Ic.lock
+                chip.kind == SmartKind.CALCULATOR -> Ic.calculator
+                chip.kind == SmartKind.CONVERSION -> Ic.ruler
+                chip.kind == SmartKind.REMINDER -> Ic.clock
+                chip.kind == SmartKind.EMAIL_DOMAIN -> Ic.at
+                else -> Ic.bookmark
             }
+            OfferChip(chip.label.removePrefix("⏰ ").removePrefix("↳ ").removePrefix("🔒 "), icon, Modifier.widthIn(max = 280.dp)) { chip.action() }
         }
     }
 }
@@ -101,154 +76,107 @@ fun SmartChipRow(chips: List<SmartChip>) {
 @Composable
 fun SnippetsPanel(controller: KeyboardController) {
     val colors = LocalKeyboardColors.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val items by context.tecladoApp.snippets.items.collectAsState()
+    val items by LocalContext.current.tecladoApp.snippets.items.collectAsState()
     var category by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Respostas salvas", color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text("Toque para inserir · digite / e o atalho em qualquer campo", color = colors.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            PanelButton("Editar") { controller.openApp(MainActivity.ROUTE_SNIPPETS) }
-            PanelButton("ABC") { controller.showPanel(Panel.KEYBOARD) }
+    if (items.isEmpty()) {
+        EmptyPanel("Guarde assinatura, endereço e respostas que você repete.\nDepois é só digitar / e o atalho em qualquer campo.") {
+            PillKey("Criar a primeira", icon = Ic.plus, primary = true, height = 44.dp) { controller.openApp(MainActivity.ROUTE_SNIPPETS) }
         }
-        val categories = items.map { it.category }.filter { it.isNotBlank() }.distinct()
-        if (categories.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (listOf<String?>(null) + categories).forEach { c ->
-                    val active = c == category
-                    Text(
-                        c ?: "Todas",
-                        color = if (active) colors.onAccent else colors.text,
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (active) colors.accent else colors.chip)
-                            .clickable { category = c }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
+        return
+    }
+    val categories = items.map { it.category }.filter { it.isNotBlank() }.distinct()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (categories.isNotEmpty()) item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (listOf<String?>(null) + categories).forEach { c -> PillKey(c ?: "Todas", primary = c == category, height = 36.dp) { category = c } }
             }
         }
-        if (items.isEmpty()) {
-            Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "Guarde aqui assinaturas, endereços e respostas que você usa sempre. Crie a primeira no app.",
-                    color = colors.textMuted,
-                    fontSize = 14.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                PanelButton("Criar resposta") { controller.openApp(MainActivity.ROUTE_SNIPPETS) }
-            }
-            return@Column
-        }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(items.filter { category == null || it.category == category }, key = { it.id }) { s ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.key)
-                        .clickable { controller.insertSnippetFromPanel(s) }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (s.sensitive) {
-                            Icon(Icons.Outlined.Lock, "Protegido", tint = colors.accent, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(s.title, color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (s.shortcut.isNotEmpty()) Text("/${s.shortcut}", color = colors.textMuted, fontSize = 12.sp)
+        items(items.filter { category == null || it.category == category }, key = { it.id }) { s ->
+            Column(
+                Modifier.fillMaxWidth().touchable(RoundedCornerShape(16.dp), colors.key) { controller.insertSnippetFromPanel(s) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (s.sensitive) {
+                        Icon(Ic.lock, "Protegido", tint = colors.accent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
                     }
-                    Text(
-                        if (s.sensitive) "••••••••  (toque duas vezes para inserir)" else s.text.replace('\n', ' '),
-                        color = colors.textMuted,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Text(s.title, color = colors.text, style = KType.body, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (s.shortcut.isNotEmpty()) Text("/${s.shortcut}", color = colors.accent, style = KType.small)
                 }
+                Text(
+                    if (s.sensitive) "Protegida. Toque duas vezes para inserir." else s.text.replace('\n', ' '),
+                    color = colors.textMuted, style = KType.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
 }
 
-/** Shows the AI result next to the decision buttons; nothing changes in the field before a tap. */
+/** The AI's text, written as it comes. Nothing changes in the field before a tap. */
 @Composable
 fun ToolPreviewPanel(controller: KeyboardController) {
     val colors = LocalKeyboardColors.current
     val r = controller.toolResult
     if (r == null) {
         // Nothing to show (e.g. the field changed): go back to the keys outside composition.
-        androidx.compose.runtime.LaunchedEffect(Unit) { controller.showPanel(Panel.KEYBOARD) }
+        LaunchedEffect(Unit) { controller.showPanel(Panel.KEYBOARD) }
         return
     }
-    var showOriginal by remember(r) { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AutoAwesome, null, tint = colors.accent, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(r.tool.label, color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            if (r.tool.mode == ToolMode.REWRITE && r.original.isNotBlank()) {
-                PanelButton(if (showOriginal) "Proposta" else "Original") { showOriginal = !showOriginal }
+    val original = controller.showingOriginal
+    val scroll = rememberScrollState()
+    if (r.writing) LaunchedEffect(r.output.length) { scroll.animateScrollTo(scroll.maxValue) }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 8.dp)) {
+            when {
+                r.output.isBlank() -> WaitingLines()
+                r.tool == WritingTool.SYNONYMS && !r.writing -> Synonyms(r.output, enabled = r.replaceSelection) { controller.replaceWith(it) }
+                else -> Text(if (original) r.original else r.output, color = if (original) colors.textMuted else colors.text, style = KType.reading)
             }
         }
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(vertical = 6.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.surface)
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-        ) {
-            if (r.tool == WritingTool.SYNONYMS && !showOriginal) {
-                val options = r.output.lines().map { it.trim().removePrefix("-").trim() }.filter { it.isNotBlank() }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    options.forEach { line ->
-                        val word = line.substringBefore(" (").trim()
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.chip)
-                                .clickable(enabled = r.replaceSelection) { controller.replaceWith(word) }.padding(horizontal = 10.dp, vertical = 7.dp),
-                        ) {
-                            Text(word, color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            val nuance = line.substringAfter(" (", "").removeSuffix(")")
-                            if (nuance.isNotBlank()) Text("  $nuance", color = colors.textMuted, fontSize = 13.sp)
-                        }
-                    }
-                }
+        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (r.writing) {
+                Spacer(Modifier.weight(1f))
+                PillKey("Parar", icon = Ic.stop, height = 46.dp) { controller.cancelRevision() }
             } else {
-                Text(if (showOriginal) r.original else r.output, color = colors.text, fontSize = 15.sp, lineHeight = 21.sp)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            when (r.tool.mode) {
-                ToolMode.REWRITE -> {
-                    ActionPill("Substituir", primary = true, modifier = Modifier.weight(1f)) { controller.applyToolResult() }
-                    ActionPill("Inserir abaixo", modifier = Modifier.weight(1f)) { controller.insertToolResult() }
+                IconKey(Ic.trash, "Descartar", size = 46.dp, fill = colors.functionKey, tint = colors.text) { controller.closeToolResult() }
+                IconKey(Ic.copy, "Copiar", size = 46.dp, fill = colors.functionKey, tint = colors.text) { controller.copyToolResult() }
+                Spacer(Modifier.weight(1f))
+                if (r.tool.mode == ToolMode.REWRITE) {
+                    PillKey("Pôr abaixo", height = 46.dp) { controller.insertToolResult() }
+                    PillKey("Substituir", icon = Ic.check, primary = true, height = 46.dp) { controller.applyToolResult() }
+                } else if (r.tool.mode == ToolMode.NEW_TEXT) {
+                    PillKey("Inserir", icon = Ic.check, primary = true, height = 46.dp) { controller.insertToolResult() }
                 }
-                ToolMode.NEW_TEXT -> ActionPill("Inserir", primary = true, modifier = Modifier.weight(1f)) { controller.insertToolResult() }
-                ToolMode.ANALYSIS -> Unit
             }
-            ActionPill("Copiar", modifier = Modifier.weight(1f)) { controller.copyToolResult() }
-            ActionPill("Descartar", modifier = Modifier.weight(1f)) { controller.closeToolResult() }
         }
     }
 }
 
+/** Where the text will be, while the AI reads. */
 @Composable
-private fun ActionPill(label: String, primary: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun WaitingLines() {
     val colors = LocalKeyboardColors.current
-    Box(
-        modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (primary) colors.accent else colors.key)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (primary) colors.onAccent else colors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    val breath by rememberInfiniteTransition(label = "espera").animateFloat(0.35f, 1f, infiniteRepeatable(tween(820), RepeatMode.Reverse), label = "brilho")
+    Column(Modifier.fillMaxWidth().padding(top = 7.dp).alpha(breath), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        listOf(0.92f, 0.78f, 0.5f).forEach { w -> Box(Modifier.fillMaxWidth(w).height(13.dp).background(colors.chip, RoundedCornerShape(50))) }
+    }
+}
+
+@Composable
+private fun Synonyms(output: String, enabled: Boolean, onPick: (String) -> Unit) {
+    val colors = LocalKeyboardColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        output.lines().map { it.trim().removePrefix("-").trim() }.filter { it.isNotBlank() }.forEach { line ->
+            val word = line.substringBefore(" (").trim()
+            Row(
+                Modifier.fillMaxWidth().touchable(RoundedCornerShape(14.dp), colors.key, enabled = enabled) { onPick(word) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(word, color = colors.text, style = KType.body)
+                val nuance = line.substringAfter(" (", "").removeSuffix(")")
+                if (nuance.isNotBlank()) Text(nuance, color = colors.textMuted, style = KType.body)
+            }
+        }
     }
 }

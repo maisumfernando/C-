@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A mesma marca do ícone: a voz em cima da barra de espaço. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="56dp" android:height="56dp" android:viewportWidth="56" android:viewportHeight="56">
+    <path android:pathData="M8,20.5v7 M18,14v20 M28,8v32 M38,14v20 M48,20.5v7" android:strokeColor="#F4D9B4" android:strokeWidth="5.4" android:strokeLineCap="round" />
+    <path android:pathData="M15,49h26" android:strokeColor="#F4D9B4" android:strokeWidth="5.4" android:strokeLineCap="round" />
+</vector>

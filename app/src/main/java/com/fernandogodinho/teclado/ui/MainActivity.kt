@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by tecladoApp.settings.settings.collectAsState()
             val installed by tecladoApp.models.installed.collectAsState()
-            TecladoTheme(settings.theme) {
+            TecladoTheme(settings.theme, settings.keyboardTheme) {
                 // Re-evaluated on resume and whenever the installed models change.
                 val current = remember(installed, setup) { SetupState.read(this@MainActivity) }
                 var route by rememberSaveable { mutableStateOf(initialRoute ?: ROUTE_HOME) }

@@ -2,101 +2,101 @@ package com.fernandogodinho.teclado.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.fernandogodinho.teclado.R
 import com.fernandogodinho.teclado.core.ThemeMode
 
-private val Ink = Color(0xFF3D5CEB)
-private val InkDark = Color(0xFF8FA4FF)
-
-internal val Light = lightColorScheme(
-    primary = Ink,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE4E8FD),
-    onPrimaryContainer = Color(0xFF1B2A7A),
-    secondary = Color(0xFF5E5E58),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFEDECE7),
-    onSecondaryContainer = Color(0xFF2A2A27),
-    tertiary = Color(0xFF1F7A4A),
-    background = Color(0xFFF8F7F4),
-    onBackground = Color(0xFF1B1B19),
-    surface = Color(0xFFF8F7F4),
-    onSurface = Color(0xFF1B1B19),
-    surfaceVariant = Color(0xFFEFEEE9),
-    onSurfaceVariant = Color(0xFF64645E),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFF1F0EB),
-    surfaceContainerHigh = Color(0xFFEBEAE4),
-    surfaceContainerHighest = Color(0xFFE4E3DD),
-    outline = Color(0xFFD3D2CC),
-    outlineVariant = Color(0xFFE6E5DF),
-    error = Color(0xFFD1373D),
+@OptIn(ExperimentalTextApi::class)
+private fun family(res: Int, vararg weights: Int) = FontFamily(
+    weights.map { w -> Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w))) },
 )
 
-internal val Dark = darkColorScheme(
-    primary = InkDark,
-    onPrimary = Color(0xFF0E1433),
-    primaryContainer = Color(0xFF26315F),
-    onPrimaryContainer = Color(0xFFDDE2FF),
-    secondary = Color(0xFFB8B8B2),
-    onSecondary = Color(0xFF1B1B19),
-    secondaryContainer = Color(0xFF2C2C2A),
-    onSecondaryContainer = Color(0xFFE6E5E0),
-    tertiary = Color(0xFF5CC98B),
-    background = Color(0xFF141413),
-    onBackground = Color(0xFFEDEDE8),
-    surface = Color(0xFF141413),
-    onSurface = Color(0xFFEDEDE8),
-    surfaceVariant = Color(0xFF242422),
-    onSurfaceVariant = Color(0xFFA6A6A0),
-    surfaceContainerLowest = Color(0xFF0F0F0E),
-    surfaceContainerLow = Color(0xFF1C1C1A),
-    surfaceContainer = Color(0xFF1F1F1D),
-    surfaceContainerHigh = Color(0xFF282826),
-    surfaceContainerHighest = Color(0xFF32322F),
-    outline = Color(0xFF45453F),
-    outlineVariant = Color(0xFF2E2E2B),
-    error = Color(0xFFFF6B70),
-)
+/** Red Hat, the same typeface as FG Launcher. */
+object Fonts {
+    val display = family(R.font.red_hat_display, 400, 500, 600, 700)
+    val text = family(R.font.red_hat_text, 400, 500, 600, 700)
+}
 
-private val AppTypography = Typography().let { t ->
-    t.copy(
-        displaySmall = t.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
-        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        bodyLarge = t.bodyLarge.copy(lineHeight = 24.sp),
-        bodyMedium = t.bodyMedium.copy(lineHeight = 21.sp),
-        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+val LocalTones = staticCompositionLocalOf { FgTheme.CAFE.night }
+
+fun colorScheme(t: Tones): ColorScheme {
+    val box = mix(t.base, t.accent, if (t.dark) 0.16f else 0.14f)
+    val scheme = if (t.dark) darkColorScheme() else lightColorScheme()
+    return scheme.copy(
+        primary = t.accent, onPrimary = t.onAccent,
+        primaryContainer = box, onPrimaryContainer = t.text,
+        secondary = t.muted, onSecondary = t.base,
+        secondaryContainer = t.raised, onSecondaryContainer = t.text,
+        tertiary = t.ok, onTertiary = t.base,
+        background = t.base, onBackground = t.text,
+        surface = t.base, onSurface = t.text,
+        surfaceVariant = t.raised, onSurfaceVariant = t.muted,
+        surfaceTint = t.accent,
+        surfaceContainerLowest = t.deep, surfaceContainerLow = t.surface, surfaceContainer = t.surface,
+        surfaceContainerHigh = if (t.dark) t.raised else t.surface, surfaceContainerHighest = t.raised,
+        outline = mix(t.line, t.muted, 0.35f), outlineVariant = t.line,
+        error = t.danger, onError = if (t.dark) t.deep else Color.White,
     )
 }
 
-@Composable
-fun TecladoTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
-    val dark = when (mode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
-    val scheme = if (dark) Dark else Light
-    MaterialTheme(colorScheme = scheme, typography = AppTypography) {
-        // Without a Surface, Text with no explicit colour falls back to black (LocalContentColor's
-        // default), which made titles unreadable in dark mode. The Surface sets the content colour
-        // for every screen and paints the background behind route transitions.
-        Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground, content = content)
-    }
+private val AppTypography = Typography().let { t ->
+    fun TextStyle.display(size: Int, line: Int, weight: Int = 600, spacing: Double = -0.02) =
+        copy(fontFamily = Fonts.display, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = line.sp, letterSpacing = spacing.em)
+    fun TextStyle.body(size: Int, line: Int, weight: Int = 400) =
+        copy(fontFamily = Fonts.text, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = line.sp, letterSpacing = 0.sp)
+    t.copy(
+        displayLarge = t.displayLarge.display(56, 58, spacing = -0.04), displayMedium = t.displayMedium.display(46, 48, spacing = -0.035),
+        displaySmall = t.displaySmall.display(38, 41, spacing = -0.03),
+        headlineLarge = t.headlineLarge.display(32, 36), headlineMedium = t.headlineMedium.display(28, 32), headlineSmall = t.headlineSmall.display(23, 28),
+        titleLarge = t.titleLarge.display(21, 26, spacing = -0.01), titleMedium = t.titleMedium.display(17, 23, spacing = -0.006), titleSmall = t.titleSmall.body(14, 20, 600),
+        bodyLarge = t.bodyLarge.body(17, 25), bodyMedium = t.bodyMedium.body(15, 22), bodySmall = t.bodySmall.body(13, 18),
+        labelLarge = t.labelLarge.body(15, 20, 600), labelMedium = t.labelMedium.body(13, 17, 500), labelSmall = t.labelSmall.body(12, 16, 500),
+    )
 }
 
-val MonoLabel = TextStyle(fontSize = 12.sp, letterSpacing = 0.4.sp, fontWeight = FontWeight.Medium)
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp), extraLarge = RoundedCornerShape(32.dp),
+)
+
+@Composable
+fun isDark(mode: ThemeMode): Boolean = when (mode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+@Composable
+fun TecladoTheme(mode: ThemeMode = ThemeMode.SYSTEM, theme: FgTheme = FgTheme.CAFE, content: @Composable () -> Unit) {
+    val tones = theme.tones(isDark(mode))
+    val scheme = remember(tones) { colorScheme(tones) }
+    CompositionLocalProvider(LocalTones provides tones) {
+        MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes) {
+            // Without a Surface, Text with no explicit colour falls back to black. It also paints
+            // the background behind route transitions.
+            Surface(Modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onBackground, content = content)
+        }
+    }
+}

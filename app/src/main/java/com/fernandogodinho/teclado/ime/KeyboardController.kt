@@ -61,7 +61,7 @@ data class SmartChip(val label: String, val kind: SmartKind, val key: String, va
 data class Revision(val original: String, val revised: String)
 
 /** Text inserted by the last dictation, so the user can swap between polished and original. */
-data class InsertedDictation(val polished: String, val raw: String, val inserted: String, val showingOriginal: Boolean)
+data class InsertedDictation(val polished: String, val raw: String, val inserted: String, val showingOriginal: Boolean, val waitMs: Long = 0)
 
 /** The result of an AI tool, shown for review before anything changes in the field. */
 data class ToolResult(
@@ -127,12 +127,6 @@ class KeyboardController(
         private set
     var pasteChip by mutableStateOf<PasteChip?>(null)
         private set
-    /** True while dictating by holding the space bar (the keyboard stays visible). */
-    var quickDictation by mutableStateOf(false)
-        private set
-    /** True only while the finger is still on the space bar; false once released (text being prepared). */
-    var quickHolding by mutableStateOf(false)
-        private set
     private var dismissedPaste: String? = null
     /** Kept in memory only, for a while, until the user inserts or dismisses it. */
     var pendingDictation by mutableStateOf<PendingDictation?>(null)
@@ -154,6 +148,15 @@ class KeyboardController(
     private var sensitiveWarned = mutableSetOf<com.fernandogodinho.teclado.ime.smart.SensitiveData.Kind>()
     private var pendingSensitiveSnippet: String? = null
     private var pendingSensitiveAt = 0L
+
+    /** Toolbar buttons on screen. They give way to the suggestions while the user types. */
+    var toolsOpen by mutableStateOf(true)
+        private set
+    fun toggleTools() { toolsOpen = !toolsOpen }
+    /** In the preview of an AI tool: compare with the text as it was. */
+    var showingOriginal by mutableStateOf(false)
+        private set
+    fun toggleOriginal() { showingOriginal = !showingOriginal }
 
     val clipboard = ClipboardHistory(service)
 
@@ -230,6 +233,7 @@ class KeyboardController(
         if (!sameField) {
             if (panel != Panel.DICTATION) panel = Panel.KEYBOARD
             toolResult = null
+            toolsOpen = true
         }
         shift = ShiftState.OFF
         lastCorrection = null
@@ -356,8 +360,16 @@ class KeyboardController(
     fun displayAlternate(text: String): String =
         if (shift != ShiftState.OFF && layoutMode == LayoutMode.LETTERS) text.uppercase() else text
 
+    /** The user is typing: offers about earlier text leave the toolbar. */
+    private fun onTyping() {
+        if (settings.suggestions && !secureField) toolsOpen = false
+        lastDictation = null
+        lastRevision = null
+    }
+
     private fun commitCharacter(raw: String) {
         if (!field.connected) return
+        onTyping()
         val text = if (shift != ShiftState.OFF && layoutMode == LayoutMode.LETTERS) raw.uppercase() else raw
         val single = text.singleOrNull()
         val isWordChar = single != null && (single.isLetterOrDigit() || single == '\'' || single == '-')
@@ -668,6 +680,14 @@ class KeyboardController(
         watchEdit()
     }
 
+    /** Long press on a suggestion: the keyboard stops offering a word it learned from the user. */
+    fun forgetWord(word: String) {
+        if (app.learnedWords.words.value.none { it.equals(word, ignoreCase = true) }) return
+        app.learnedWords.words.value.filter { it.equals(word, ignoreCase = true) }.forEach { app.learnedWords.remove(it) }
+        suggestions = suggestions.filterNot { it.text.equals(word, ignoreCase = true) }
+        showNotice("“$word” não será mais sugerida")
+    }
+
     /** Remembers a word typed by the user, never in private fields and never digits-only tokens. */
     private fun learn(word: String) {
         if (privateField || !settings.learnWords) return
@@ -876,6 +896,7 @@ private val graphemes = BreakIterator.getCharacterInstance()
         revisionJob?.cancel()
         // The preview opens right away and fills in as the AI writes. Nothing changes in the field
         // until the user decides.
+        showingOriginal = false
         toolResult = ToolResult(tool, target, "", replaceSelection, before.length, after.length, writing = true)
         panel = Panel.PREVIEW
         revisionJob = scope.launch {
@@ -1093,11 +1114,7 @@ private val graphemes = BreakIterator.getCharacterInstance()
         }
     }
 
-    /**
-     * Starts dictating. With [quick] (holding the space bar) the keyboard stays on screen and the
-     * text is inserted as soon as the user lets go.
-     */
-    fun startDictation(quick: Boolean = false, forcedMode: DictationMode? = null) {
+    fun startDictation(forcedMode: DictationMode? = null) {
         if (dictation != null) return
         if (!hasMicPermission()) {
             service.startActivity(
@@ -1126,10 +1143,8 @@ private val graphemes = BreakIterator.getCharacterInstance()
         pasteChip = null
         pendingDictation = null
         dictationTarget = fieldKey()
-        quickDictation = quick
-        quickHolding = quick
         dictation = session
-        panel = if (quick) Panel.KEYBOARD else Panel.DICTATION
+        panel = Panel.DICTATION
         session.start()
     }
 
@@ -1149,7 +1164,6 @@ private val graphemes = BreakIterator.getCharacterInstance()
     }
 
     fun finishDictation() {
-        quickHolding = false
         dictation?.finish()
     }
 
@@ -1161,8 +1175,6 @@ private val graphemes = BreakIterator.getCharacterInstance()
 
     private fun endDictation() {
         dictation = null
-        quickDictation = false
-        quickHolding = false
         panel = Panel.KEYBOARD
     }
 
@@ -1231,7 +1243,7 @@ private val graphemes = BreakIterator.getCharacterInstance()
         if (mode == DictationMode.TEXT) checkSensitive(inserted)
         field.commit(inserted)
         // Codes and passwords leave no trace: no "original" toggle is kept for them.
-        lastDictation = if (mode == DictationMode.TEXT) InsertedDictation(polished, raw, inserted, showingOriginal = original) else null
+        lastDictation = if (mode == DictationMode.TEXT) InsertedDictation(polished, raw, inserted, showingOriginal = original, waitMs = state.waitMs) else null
         word.clear()
         autoSpace = false
         lastCorrection = null
@@ -1323,6 +1335,7 @@ private val graphemes = BreakIterator.getCharacterInstance()
         // A space before the word unless we are at the start or right after an opening sign.
         val prefix = if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"'“‘¿¡@#/") " " else ""
         val inserted = prefix + options.first() + " "
+        onTyping()
         field.commit(inserted)
         word.clear()
         autoSpace = true

@@ -1,12 +1,12 @@
 package com.fernandogodinho.teclado.ui
 
+import com.fernandogodinho.teclado.ui.theme.Ic
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +53,7 @@ class ComposerActivity : ComponentActivity() {
         val initial = app.composer.draft
         setContent {
             val settings by app.settings.settings.collectAsState()
-            TecladoTheme(settings.theme) {
+            TecladoTheme(settings.theme, settings.keyboardTheme) {
                 var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
                     mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
                 }
@@ -76,7 +73,7 @@ class ComposerActivity : ComponentActivity() {
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { app.composer.discard(); finish() }) { Icon(Icons.Outlined.Close, "Descartar") }
+                        IconButton(onClick = { app.composer.discard(); finish() }) { Icon(Ic.x, "Descartar") }
                         Column(Modifier.weight(1f)) {
                             Text("Escrever com calma", style = MaterialTheme.typography.titleMedium)
                             val words = field.text.split(Regex("\\s+")).count { it.isNotBlank() }
@@ -92,7 +89,6 @@ class ComposerActivity : ComponentActivity() {
                                 finish()
                             },
                             enabled = field.text.isNotBlank(),
-                            shape = RoundedCornerShape(14.dp),
                         ) { Text("Inserir") }
                     }
                     Spacer(Modifier.width(8.dp))
@@ -101,7 +97,7 @@ class ComposerActivity : ComponentActivity() {
                         onValueChange = { field = it },
                         modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp).focusRequester(focus),
                         placeholder = { Text("Escreva ou dite a mensagem com calma. Use as ferramentas de IA do teclado para revisar. Ao terminar, toque em Inserir.") },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = MaterialTheme.shapes.medium,
                     )
                     Text(
                         "O rascunho fica só na memória e é apagado ao inserir ou descartar.",

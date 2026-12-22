@@ -89,8 +89,9 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
     private fun onInstalled(spec: ModelSpec) {
         val settings = app.settings
         when (spec.kind) {
-            ModelKind.SPEECH -> if (!repoHasSelected(settings.current.speechModelId)) settings.setSpeechModel(spec.id)
-            ModelKind.TEXT -> if (!repoHasSelected(settings.current.textModelId)) settings.setTextModel(spec.id)
+            // A model that replaces the one in use takes its place as soon as it arrives.
+            ModelKind.SPEECH -> settings.current.speechModelId.let { if (!repoHasSelected(it) || it in spec.supersedes) settings.setSpeechModel(spec.id) }
+            ModelKind.TEXT -> settings.current.textModelId.let { if (!repoHasSelected(it) || it in spec.supersedes) settings.setTextModel(spec.id) }
             // The model is reloaded with its companion the next time it is needed.
             ModelKind.COMPANION -> app.engines.reloadText()
         }

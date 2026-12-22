@@ -1,5 +1,6 @@
 package com.fernandogodinho.teclado.ui.screens
 
+import com.fernandogodinho.teclado.ui.theme.Ic
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,11 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,12 +80,12 @@ fun TvScreen(onBack: () -> Unit) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(MaterialTheme.shapes.medium)
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
                     .padding(18.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Tv, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                    Icon(Ic.tv, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
                     Spacer(Modifier.width(12.dp))
                     Text("Digite e dite na TV pelo celular", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
@@ -128,7 +126,7 @@ fun TvScreen(onBack: () -> Unit) {
                                     color = if (status[p.name] == TvLinkStatus.CONNECTED) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            FilledTonalButton(onClick = { context.startActivity(TvKeyboardActivity.intent(context, p.name)) }, shape = RoundedCornerShape(12.dp)) {
+                            FilledTonalButton(onClick = { context.startActivity(TvKeyboardActivity.intent(context, p.name)) }) {
                                 Text("Digitar")
                             }
                             TextButton(onClick = { tv.forget(p.name) }) { Text("Esquecer") }
@@ -167,13 +165,13 @@ fun TvScreen(onBack: () -> Unit) {
                 notPaired.forEachIndexed { i, f ->
                     if (i > 0) GroupDivider()
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Tv, null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Ic.tv, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(f.name, style = MaterialTheme.typography.bodyLarge)
                             Text(f.platform.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Button(onClick = { tv.startPairing(f) }, shape = RoundedCornerShape(12.dp)) {
+                        Button(onClick = { tv.startPairing(f) }) {
                             Text(if (f.platform == com.fernandogodinho.teclado.tv.TvPlatform.ROKU) "Adicionar" else "Parear")
                         }
                     }
@@ -201,7 +199,7 @@ private fun PairingDialog(state: TvPairingState, onSubmit: (String) -> Unit, onD
     var code by remember(state.tv) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.Tv, null) },
+        icon = { Icon(Ic.tv, null) },
         title = { Text("Parear com ${state.tv.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

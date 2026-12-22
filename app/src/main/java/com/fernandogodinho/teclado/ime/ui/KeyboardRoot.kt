@@ -1,16 +1,21 @@
 package com.fernandogodinho.teclado.ime.ui
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,25 +29,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.PanTool
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.KeyboardHide
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -56,34 +46,41 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import android.content.res.Configuration
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fernandogodinho.teclado.core.OneHandedMode
-import com.fernandogodinho.teclado.core.ThemeMode
 import com.fernandogodinho.teclado.dictation.DictationPhase
-import com.fernandogodinho.teclado.tecladoApp
-import com.fernandogodinho.teclado.ime.TecladoIme
 import com.fernandogodinho.teclado.ime.Feedback
 import com.fernandogodinho.teclado.ime.KeyboardController
 import com.fernandogodinho.teclado.ime.Panel
 import com.fernandogodinho.teclado.ime.Suggestion
+import com.fernandogodinho.teclado.ime.TecladoIme
 import com.fernandogodinho.teclado.ime.layout.LayoutMode
 import com.fernandogodinho.teclado.ime.layout.Layouts
+import com.fernandogodinho.teclado.tecladoApp
+import com.fernandogodinho.teclado.ui.theme.Ic
+import com.fernandogodinho.teclado.ui.theme.isDark
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val PopupSpace = 40.dp
+/** Transparent strip above the keyboard where the enlarged letters of the first row appear. */
+private val PopupSpace = 44.dp
+private val ToolbarHeight = 48.dp
 
 /**
  * Row height at 100%: grows with the screen so tall phones (e.g. 20:9 and taller) get a keyboard
@@ -98,18 +95,13 @@ internal fun fullRowHeight(config: Configuration): Dp {
     }
     return dp.dp
 }
-private val ToolbarHeight = 46.dp
 
 @Composable
 fun KeyboardRoot(service: TecladoIme, controller: KeyboardController) {
     val app = service.tecladoApp
     val settings by app.settings.settings.collectAsState()
-    val dark = when (settings.theme) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
-    val colors = KeyboardPalette.of(settings.keyboardTheme, dark)
+    val dark = isDark(settings.theme)
+    val colors = remember(settings.keyboardTheme, dark) { KeyboardPalette.of(settings.keyboardTheme, dark) }
     val feedback = remember { Feedback(service) }
 
     val layout = remember(controller.layoutMode, controller.fieldKind, settings.numberRow) {
@@ -124,7 +116,6 @@ fun KeyboardRoot(service: TecladoIme, controller: KeyboardController) {
     val baseRows = if (settings.numberRow) 5 else 4
     val rowHeight: Dp = fullRowHeight(LocalConfiguration.current) * (if (settings.numberRow) 0.9f else 1f) * settings.keyboardHeight
     val keysArea = rowHeight * baseRows
-    val gridRowHeight = keysArea / layout.rows.size
 
     CompositionLocalProvider(LocalKeyboardColors provides colors, LocalContentColor provides colors.text) {
         Column(Modifier.fillMaxWidth()) {
@@ -139,22 +130,25 @@ fun KeyboardRoot(service: TecladoIme, controller: KeyboardController) {
             ) {
                 Toolbar(controller, settings.haptics)
                 Box(Modifier.fillMaxWidth().height(keysArea)) {
-                    val session = controller.dictation
-                    if (controller.panel == Panel.DICTATION && session != null) {
-                        DictationPanel(session = session, controller = controller)
-                    } else {
-                        when (controller.panel) {
+                    val panel = if (controller.panel == Panel.DICTATION && controller.dictation == null) Panel.KEYBOARD else controller.panel
+                    AnimatedContent(
+                        targetState = panel,
+                        transitionSpec = { (fadeIn(tween(150)) + slideInVertically(tween(210)) { it / 14 }) togetherWith fadeOut(tween(80)) },
+                        label = "painel",
+                    ) { p ->
+                        when (p) {
+                            Panel.DICTATION -> controller.dictation?.let { DictationPanel(session = it, controller = controller) } ?: Spacer(Modifier.fillMaxSize())
                             Panel.EMOJI -> EmojiPanel(controller)
                             Panel.CLIPBOARD -> ClipboardPanel(controller)
                             Panel.TOOLS -> WritingToolsPanel(controller)
                             Panel.SNIPPETS -> SnippetsPanel(controller)
                             Panel.PREVIEW -> ToolPreviewPanel(controller)
-                            else -> OneHandedFrame(settings.oneHanded, controller) {
+                            Panel.KEYBOARD -> OneHandedFrame(settings.oneHanded, controller) {
                                 KeyGrid(
                                     layout = layout,
                                     controller = controller,
                                     settings = settings,
-                                    rowHeight = gridRowHeight,
+                                    rowHeight = keysArea / layout.rows.size,
                                     feedback = feedback,
                                     modifier = Modifier.padding(horizontal = 3.dp),
                                 )
@@ -168,112 +162,123 @@ fun KeyboardRoot(service: TecladoIme, controller: KeyboardController) {
     }
 }
 
+// -------------------------------------------------------------------------------------------
+// Toolbar: one line whose content follows what the user is doing
+// -------------------------------------------------------------------------------------------
+
+private enum class Bar { DICTATION, PANEL, NOTICE, CHIPS, DICTATED, REVISED, PENDING, PASTE, TOOLS, SUGGESTIONS }
+
 @Composable
 private fun Toolbar(controller: KeyboardController, haptics: Boolean) {
-    val colors = LocalKeyboardColors.current
+    val bar = when {
+        controller.dictation != null -> Bar.DICTATION
+        controller.panel != Panel.KEYBOARD && controller.panel != Panel.DICTATION -> Bar.PANEL
+        controller.notice != null -> Bar.NOTICE
+        controller.smartChips.isNotEmpty() -> Bar.CHIPS
+        controller.lastDictation != null -> Bar.DICTATED
+        controller.lastRevision != null -> Bar.REVISED
+        controller.pendingDictation != null && !controller.privateField -> Bar.PENDING
+        controller.pasteChip != null -> Bar.PASTE
+        controller.toolsOpen -> Bar.TOOLS
+        else -> Bar.SUGGESTIONS
+    }
     Row(
-        Modifier
-            .fillMaxWidth()
-            .height(ToolbarHeight)
-            .padding(horizontal = 6.dp),
+        Modifier.fillMaxWidth().height(ToolbarHeight).padding(start = 5.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (bar == Bar.TOOLS || bar == Bar.SUGGESTIONS) {
+            IconKey(if (controller.toolsOpen) Ic.left else Ic.grid, if (controller.toolsOpen) "Esconder ferramentas" else "Ferramentas", size = 38.dp) { controller.toggleTools() }
+        }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-            val session = controller.dictation
-            val mode = when {
-                session != null -> 6
-                controller.revising -> 0
-                controller.notice != null -> 1
-                controller.smartChips.isNotEmpty() -> 8
-                controller.suggestions.isNotEmpty() -> 2
-                controller.lastDictation != null -> 3
-                controller.lastRevision != null -> 4
-                controller.pasteChip != null -> 7
-                else -> 5
-            }
             AnimatedContent(
-                targetState = mode,
-                transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(90)) },
-                label = "toolbar",
-            ) { m ->
-                when (m) {
-                    0 -> RevisingIndicator(controller.revisingLabel, onCancel = { controller.cancelRevision() })
-                    1 -> NoticeRow(controller.notice.orEmpty())
-                    2 -> SuggestionStrip(controller.suggestions, onPick = controller::pickSuggestion)
-                    3 -> DictationChip(controller)
-                    4 -> RevisionChip(controller)
-                    6 -> controller.dictation?.let {
-                        DictationToolbarContent(it, quick = controller.panel != Panel.DICTATION, onClose = { controller.cancelDictation() })
+                targetState = bar,
+                transitionSpec = {
+                    val side = if (targetState == Bar.TOOLS || targetState == Bar.SUGGESTIONS) -1 else 1
+                    (fadeIn(tween(170)) + slideInHorizontally(tween(220)) { side * it / 16 }) togetherWith fadeOut(tween(90))
+                },
+                contentAlignment = Alignment.CenterStart,
+                label = "barra",
+            ) { b ->
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                    when (b) {
+                        Bar.DICTATION -> controller.dictation?.let { DictationStatus(it) }
+                        Bar.PANEL -> PanelBar(controller)
+                        Bar.NOTICE -> NoticeRow(controller.notice.orEmpty())
+                        Bar.CHIPS -> SmartChipRow(controller.smartChips)
+                        Bar.DICTATED -> DictatedRow(controller)
+                        Bar.REVISED -> OfferRow({ controller.dismissRevision() }) { OfferChip("Texto trocado · desfazer", Ic.undo, it) { controller.undoRevision() } }
+                        Bar.PENDING -> controller.pendingDictation?.let { p ->
+                            OfferRow({ controller.dismissPendingDictation() }) {
+                                OfferChip("Inserir ditado: “${p.state.finalText.trim().take(40)}…”", Ic.micFill, it) { controller.insertPendingDictation() }
+                            }
+                        }
+                        Bar.PASTE -> controller.pasteChip?.let { chip ->
+                            OfferRow({ controller.dismissPasteChip() }) { OfferChip(chip.label, Ic.clipboard, it) { controller.pastePasteChip() } }
+                        }
+                        Bar.TOOLS -> ToolButtons(controller)
+                        Bar.SUGGESTIONS -> SuggestionStrip(controller)
                     }
-                    7 -> PasteChipRow(controller)
-                    8 -> SmartChipRow(controller.smartChips)
-                    else -> ToolbarActions(controller)
                 }
             }
         }
-        MicButton(controller, haptics)
+        val panel = controller.panel
+        if (panel == Panel.KEYBOARD || panel == Panel.DICTATION || controller.dictation != null) {
+            MicButton(controller, haptics, wide = bar == Bar.TOOLS)
+        }
     }
 }
 
 @Composable
-private fun ToolbarActions(controller: KeyboardController) {
+private fun ToolButtons(controller: KeyboardController) {
     // Scrolls sideways on narrow phones instead of squeezing the icons.
     Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-        ToolbarIcon(Icons.Outlined.Settings, "Configurações") { controller.openApp() }
-        ToolbarIcon(Icons.Outlined.ContentPaste, "Área de transferência") { controller.showPanel(Panel.CLIPBOARD) }
-        ToolbarIcon(Icons.Outlined.AutoAwesome, "Ferramentas de IA") { controller.openWritingTools() }
-        ToolbarIcon(Icons.Outlined.BookmarkBorder, "Respostas salvas") { controller.showPanel(Panel.SNIPPETS) }
-        ToolbarIcon(Icons.Outlined.EditNote, "Escrever com calma") { controller.openComposer() }
-        PrivacyToggle(controller.privateField) { controller.togglePrivateMode() }
-        ToolbarIcon(Icons.Outlined.PanTool, "Modo uma mão") { controller.toggleOneHanded() }
-        ToolbarIcon(Icons.Outlined.KeyboardHide, "Fechar teclado") { controller.hideKeyboard() }
+        IconKey(Ic.sparkle, "Ferramentas de IA") { controller.openWritingTools() }
+        IconKey(Ic.clipboard, "Área de transferência") { controller.showPanel(Panel.CLIPBOARD) }
+        IconKey(Ic.bookmark, "Respostas salvas") { controller.showPanel(Panel.SNIPPETS) }
+        IconKey(Ic.compose, "Escrever em tela cheia") { controller.openComposer() }
+        IconKey(
+            if (controller.privateField) Ic.incognitoOn else Ic.incognito,
+            if (controller.privateField) "Modo privado ligado" else "Ligar modo privado",
+            active = controller.privateField,
+        ) { controller.togglePrivateMode() }
+        IconKey(Ic.oneHand, "Usar com uma mão") { controller.toggleOneHanded() }
+        IconKey(Ic.gear, "Configurações") { controller.openApp() }
+        IconKey(Ic.hide, "Fechar teclado") { controller.hideKeyboard() }
     }
 }
 
+/** Up to three words. The one in the middle is what the space bar will write. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ToolbarIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun SuggestionStrip(controller: KeyboardController) {
     val colors = LocalKeyboardColors.current
-    Box(
-        Modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, description, tint = colors.textMuted, modifier = Modifier.size(21.dp))
-    }
-}
-
-@Composable
-private fun SuggestionStrip(items: List<Suggestion>, onPick: (Suggestion) -> Unit) {
-    val colors = LocalKeyboardColors.current
-    // Best guess in the middle, like the keyboards people are used to.
-    val ordered = when (items.size) {
-        3 -> listOf(items[0], items[1], items[2])
-        else -> items
-    }
-    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        ordered.forEachIndexed { i, s ->
-            if (i > 0) {
-                Box(Modifier.width(1.dp).height(18.dp).background(colors.divider))
-            }
+    val items = controller.suggestions
+    Row(Modifier.fillMaxSize().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        items.forEach { s: Suggestion ->
+            val source = remember { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
             Box(
                 Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onPick(s) },
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (pressed) colors.keyPressed else if (s.autoCorrect) colors.chip else Color.Transparent)
+                    .combinedClickable(
+                        source, indication = null, role = Role.Button,
+                        onLongClickLabel = "Esquecer esta palavra", onLongClick = { controller.forgetWord(s.text) }, onClick = { controller.pickSuggestion(s) },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = if (s.verbatim && items.size > 1) "“${s.text}”" else s.text,
-                    color = if (s.autoCorrect) colors.accent else colors.text,
-                    fontWeight = if (s.autoCorrect) FontWeight.SemiBold else FontWeight.Normal,
+                    text = s.text,
+                    color = if (s.autoCorrect) colors.accent else if (s.verbatim && items.size > 1) colors.textMuted else colors.text,
+                    style = KType.body,
+                    fontWeight = if (s.autoCorrect) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
         }
@@ -283,146 +288,100 @@ private fun SuggestionStrip(items: List<Suggestion>, onPick: (Suggestion) -> Uni
 @Composable
 private fun NoticeRow(text: String) {
     val colors = LocalKeyboardColors.current
-    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Info, null, tint = colors.accent, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, color = colors.text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Ic.info, null, tint = colors.accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(9.dp))
+        Text(text, color = colors.text, style = KType.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** An offer that can be accepted or dismissed. */
+@Composable
+private fun OfferRow(onDismiss: () -> Unit, chip: @Composable (Modifier) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        chip(Modifier.weight(1f, fill = false))
+        IconKey(Ic.x, "Dispensar", size = 38.dp, onClick = onDismiss)
     }
 }
 
 @Composable
-private fun DictationChip(controller: KeyboardController) {
-    val colors = LocalKeyboardColors.current
+private fun DictatedRow(controller: KeyboardController) {
     val last = controller.lastDictation ?: return
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(colors.chip)
-                .clickable { controller.toggleDictationVersion() }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                if (last.showingOriginal) Icons.Outlined.SwapHoriz else Icons.Outlined.AutoAwesome,
-                null,
-                tint = colors.accent,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (last.showingOriginal) "Original · usar revisado" else "Revisado · ver original",
-                color = colors.text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-            )
+    OfferRow({ controller.dismissDictationChip() }) { modifier ->
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            if (last.raw != last.polished) {
+                OfferChip(
+                    if (last.showingOriginal) "Usar o revisado" else "Ver como falei",
+                    if (last.showingOriginal) Ic.sparkle else Ic.swap,
+                    Modifier.weight(1f, fill = false),
+                ) { controller.toggleDictationVersion() }
+                Spacer(Modifier.width(4.dp))
+            }
+            OfferChip("Desfazer", Ic.undo) { controller.undoDictation() }
         }
-        ToolbarIcon(Icons.Outlined.Undo, "Desfazer ditado") { controller.undoDictation() }
-        ToolbarIcon(Icons.Outlined.Close, "Dispensar") { controller.dismissDictationChip() }
     }
 }
 
+/** Tap to dictate and tap again to finish, or hold while talking and let go. */
 @Composable
-private fun RevisionChip(controller: KeyboardController) {
-    val colors = LocalKeyboardColors.current
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(colors.chip)
-                .clickable { controller.undoRevision() }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.Undo, null, tint = colors.accent, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Texto revisado · desfazer", color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        }
-        ToolbarIcon(Icons.Outlined.Close, "Dispensar") { controller.dismissRevision() }
-    }
-}
-
-@Composable
-private fun RevisingIndicator(label: String, onCancel: () -> Unit) {
-    val colors = LocalKeyboardColors.current
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
-        CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(label, color = colors.text, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
-        ToolbarIcon(Icons.Outlined.Close, "Cancelar") { onCancel() }
-    }
-}
-
-/** Tap to start dictating; press and hold to talk, release to finish. */
-@Composable
-private fun MicButton(controller: KeyboardController, haptics: Boolean) {
+private fun MicButton(controller: KeyboardController, haptics: Boolean, wide: Boolean) {
     val colors = LocalKeyboardColors.current
     val scope = rememberCoroutineScope()
     val view = LocalView.current
-    val session = controller.dictation
-    val phase = session?.state?.collectAsState()?.value?.phase
+    val phase = controller.dictation?.state?.collectAsState()?.value?.phase
     val listening = phase == DictationPhase.LISTENING || phase == DictationPhase.STARTING
     val busy = phase == DictationPhase.FINISHING || phase == DictationPhase.POLISHING
-    Box(
+    val active = listening || busy
+    Row(
         Modifier
-            .padding(start = 4.dp)
-            .size(38.dp)
+            .padding(start = 6.dp)
+            .height(38.dp)
+            .widthIn(min = 38.dp)
             .clip(CircleShape)
-            .background(if (listening) colors.recording.copy(alpha = 0.14f) else if (busy) colors.chip else colors.mic)
+            .background(if (listening) colors.recording else if (busy) colors.chip else colors.accent)
+            .semantics {
+                role = Role.Button
+                contentDescription = if (listening) "Concluir ditado" else if (busy) "Preparando o texto" else "Ditar"
+                onClick { if (controller.dictation != null) controller.finishDictation() else controller.startDictation(); true }
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
                         if (controller.dictation != null) {
-                            // Active dictation: a tap on the (now red) button finishes it.
                             if (tryAwaitRelease()) controller.finishDictation()
                             return@detectTapGestures
                         }
-                        var holding = false
+                        // The microphone opens at the touch, not at the release: no word is lost.
+                        if (haptics) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                        controller.startDictation()
+                        var held = false
                         val hold: Job = scope.launch {
-                            delay(400)
-                            holding = true
+                            delay(450)
+                            held = true
                             if (haptics) view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                            controller.startDictation()
                         }
                         tryAwaitRelease()
-                        if (holding) {
-                            controller.finishDictation()
-                        } else {
-                            hold.cancel()
-                            controller.startDictation()
-                        }
+                        hold.cancel()
+                        if (held) controller.finishDictation()
                     },
                 )
-            },
-        contentAlignment = Alignment.Center,
+            }
+            .animateContentSize(tween(180))
+            .padding(horizontal = if (wide && !active) 14.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         when {
-            listening -> Icon(Icons.Filled.Stop, "Concluir ditado", tint = colors.recording, modifier = Modifier.size(20.dp))
-            busy -> CircularProgressIndicator(color = colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-            else -> Icon(Icons.Filled.Mic, "Ditar", tint = colors.onMic, modifier = Modifier.size(21.dp))
+            listening -> Icon(Ic.stop, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            busy -> CircularProgressIndicator(color = colors.accent, trackColor = Color.Transparent, strokeWidth = 2.2.dp, modifier = Modifier.size(20.dp))
+            else -> {
+                Icon(Ic.micFill, null, tint = colors.onAccent, modifier = Modifier.size(21.dp))
+                if (wide) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("Ditar", color = colors.onAccent, style = KType.body, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
         }
-    }
-}
-
-@Composable
-private fun PasteChipRow(controller: KeyboardController) {
-    val colors = LocalKeyboardColors.current
-    val chip = controller.pasteChip ?: return
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
-        Row(
-            Modifier
-                .weight(1f, fill = false)
-                .clip(RoundedCornerShape(50))
-                .background(colors.chip)
-                .clickable { controller.pastePasteChip() }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.ContentPaste, null, tint = colors.accent, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(chip.label, color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        ToolbarIcon(Icons.Outlined.Close, "Dispensar") { controller.dismissPasteChip() }
     }
 }
 
@@ -430,27 +389,20 @@ private fun PasteChipRow(controller: KeyboardController) {
 @Composable
 private fun OneHandedFrame(mode: OneHandedMode, controller: KeyboardController, content: @Composable () -> Unit) {
     if (mode == OneHandedMode.OFF) {
-        content()
+        Box { content() }
         return
     }
-    val colors = LocalKeyboardColors.current
     val gutter = @Composable {
         Column(
-            Modifier
-                .fillMaxHeight()
-                .width(52.dp),
-            verticalArrangement = Arrangement.Center,
+            Modifier.fillMaxHeight().width(56.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ToolbarIcon(
-                if (mode == OneHandedMode.RIGHT) Icons.AutoMirrored.Outlined.KeyboardArrowLeft else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                "Trocar de lado",
-            ) { controller.switchOneHandedSide() }
-            Spacer(Modifier.height(8.dp))
-            ToolbarIcon(Icons.Outlined.OpenInFull, "Teclado inteiro") { controller.toggleOneHanded() }
+            IconKey(if (mode == OneHandedMode.RIGHT) Ic.left else Ic.right, "Trocar de lado", fill = LocalKeyboardColors.current.functionKey, size = 44.dp) { controller.switchOneHandedSide() }
+            IconKey(Ic.expand, "Teclado inteiro", fill = LocalKeyboardColors.current.functionKey, size = 44.dp) { controller.toggleOneHanded() }
         }
     }
-    Row(Modifier.fillMaxSize().background(colors.background)) {
+    Row(Modifier.fillMaxSize()) {
         if (mode == OneHandedMode.RIGHT) gutter()
         Box(Modifier.weight(1f)) { content() }
         if (mode == OneHandedMode.LEFT) gutter()

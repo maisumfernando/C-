@@ -1,0 +1,137 @@
+# Testa, compila e, no ramo main, publica. Uma versão nova sai quando version.properties traz um
+# número que ainda não foi lançado: o APK assinado vira um lançamento no GitHub.
+name: Compilar e testar
+on:
+  push:
+    branches: [main, 'melhorias/**']
+    paths-ignore: ['**.md', 'docs/**', 'catalog/**', 'fastlane/**', 'bancada/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: compilar-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # Ações de terceiros fixadas pelo SHA completo.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - name: Plataforma do Android
+        run: |
+          S="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; yes | "$S" --licenses > /dev/null || true
+          "$S" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Testes e telas
+        run: ./gradlew --no-daemon --continue :app:testDebugUnitTest
+      - name: Falhas
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for f in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              for case in ET.parse(f).getroot().iter("testcase"):
+                  for bad in case.findall("failure") + case.findall("error"):
+                      print("FALHOU", case.get("classname").split(".")[-1], case.get("name"), "\n   ", "\n    ".join((bad.text or "").splitlines()[:14]))
+          PY
+      - name: Telas no registro
+        if: always() && github.ref_name != 'main'
+        run: pip install --quiet pillow && python3 tools/capturas_no_registro.py app/build/screenshots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: telas
+          path: app/build/screenshots
+
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ASSINA: ${{ secrets.TECLADO_KEYSTORE_BASE64 != '' && secrets.TECLADO_KEYSTORE_PASSWORD != '' }}
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      nova: ${{ steps.v.outputs.nova }}
+      assinado: ${{ env.ASSINA }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - name: Plataforma do Android
+        run: |
+          S="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; yes | "$S" --licenses > /dev/null || true
+          "$S" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null
+      - name: Versão
+        id: v
+        run: |
+          V=$(grep '^versionName=' version.properties | cut -d= -f2 | tr -d '[:space:]'); echo "versao=$V" >> "$GITHUB_OUTPUT"
+          git ls-remote --exit-code --tags origin "refs/tags/v$V" > /dev/null && echo "nova=false" >> "$GITHUB_OUTPUT" || echo "nova=true" >> "$GITHUB_OUTPUT"
+      - name: Chave de assinatura
+        if: env.ASSINA == 'true'
+        env:
+          CHAVE: ${{ secrets.TECLADO_KEYSTORE_BASE64 }}
+          SENHA: ${{ secrets.TECLADO_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077; echo "$CHAVE" | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "TECLADO_KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          echo "::add-mask::$SENHA"; echo "TECLADO_KEYSTORE_PASSWORD=$SENHA" >> "$GITHUB_ENV"
+      - name: Compilar
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Apagar a chave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.p12"
+      - name: Conferir o APK
+        run: |
+          V=${{ steps.v.outputs.versao }}; A=Teclado-do-Fernando-Godinho.apk; B="$ANDROID_HOME/build-tools/36.0.0"
+          cp app/build/outputs/apk/release/app-release.apk "$A"
+          "$B/zipalign" -c 4 "$A"; "$B/aapt2" dump badging "$A" | grep "versionName='$V'"
+          "$B/apksigner" verify --print-certs "$A" | tee certificado.txt
+          # A versão nova só instala por cima da antiga se o certificado for o mesmo de sempre.
+          if [ "$ASSINA" = true ]; then grep -q "SHA-256 digest: $(tr -d ': \n' < tools/certificado.txt | tr A-F a-f)" certificado.txt; fi
+          cp "$A" "Teclado-do-Fernando-Godinho-$V.apk"; sha256sum "Teclado-do-Fernando-Godinho-$V.apk" | tee "Teclado-do-Fernando-Godinho-$V.apk.sha256"
+          ls -la "$A"; unzip -l "$A" | sort -k1 -n -r | head -25
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apk
+          path: Teclado-do-Fernando-Godinho*
+
+  lancar:
+    needs: [testes, apk]
+    if: github.ref_name == 'main' && needs.apk.outputs.nova == 'true' && needs.apk.outputs.assinado == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ needs.apk.outputs.versao }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: apk
+      - name: Criar o lançamento
+        run: |
+          python3 - <<'PY'
+          import os, re
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          m = re.search(r"^## " + re.escape(os.environ["V"]) + r"\b.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
+          open("notas.md", "w", encoding="utf-8").write((m.group(1).strip() if m else "Nova versão.") + "\n")
+          PY
+          gh release create "v$V" Teclado-do-Fernando-Godinho*.apk Teclado-do-Fernando-Godinho-*.sha256 --target "$GITHUB_SHA" --title "Teclado do Fernando Godinho $V" --notes-file notas.md --latest
+          gh workflow run site.yml --ref main

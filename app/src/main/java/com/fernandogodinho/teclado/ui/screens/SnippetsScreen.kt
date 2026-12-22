@@ -1,5 +1,6 @@
 package com.fernandogodinho.teclado.ui.screens
 
+import com.fernandogodinho.teclado.ui.theme.Ic
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,10 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -71,13 +68,13 @@ fun SnippetsScreen(onBack: () -> Unit) {
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { editing = Snippet(shortcut = "", title = "", text = "") }, shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
+            Button(onClick = { editing = Snippet(shortcut = "", title = "", text = "") }) {
+                Icon(Ic.plus, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Nova resposta")
             }
             if (items.isNotEmpty()) {
-                OutlinedButton(onClick = { export.launch("respostas-teclado.json") }, shape = RoundedCornerShape(14.dp)) { Text("Exportar") }
+                OutlinedButton(onClick = { export.launch("respostas-teclado.json") }) { Text("Exportar") }
             }
         }
         if (items.size > 4) {
@@ -88,7 +85,6 @@ fun SnippetsScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("Buscar") },
-                shape = RoundedCornerShape(14.dp),
             )
         }
         val shown = store.search(query).let { found -> items.filter { s -> found.any { it.id == s.id } } }
@@ -100,7 +96,7 @@ fun SnippetsScreen(onBack: () -> Unit) {
                     Column(Modifier.fillMaxWidth().clickable { editing = s }.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (s.sensitive) {
-                                Icon(Icons.Outlined.Lock, "Protegida", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Icon(Ic.lock, "Protegida", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                             }
                             Text(s.title.ifBlank { "Sem título" }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

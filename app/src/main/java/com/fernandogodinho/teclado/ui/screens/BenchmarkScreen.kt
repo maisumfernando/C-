@@ -1,9 +1,9 @@
 package com.fernandogodinho.teclado.ui.screens
 
+import com.fernandogodinho.teclado.ui.theme.Ic
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,14 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.HourglassEmpty
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -48,8 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,6 +66,10 @@ import com.fernandogodinho.teclado.ui.components.SwitchRow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.fernandogodinho.teclado.models.ModelKind
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Speed test: measures the installed models on this phone and compares every combination. */
@@ -88,6 +83,8 @@ fun BenchmarkScreen(onBack: () -> Unit, onModels: () -> Unit) {
     val installed by app.models.installed.collectAsState()
     val ram = remember { DeviceProfile.totalRamGb(context) }
     var showAll by rememberSaveable { mutableStateOf(false) }
+    // Asking for the cores loads the native library: never on the main thread.
+    val threads by produceState(0) { value = withContext(Dispatchers.Default) { runCatching { app.engines.threads }.getOrDefault(0) } }
 
     Scaffold(topBar = { AppTopBar("Teste de velocidade", onBack) }, containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(
@@ -103,7 +100,7 @@ fun BenchmarkScreen(onBack: () -> Unit, onModels: () -> Unit) {
             IntroCard(
                 device = measured?.device ?: deviceLabel(),
                 ram = measured?.ramGb ?: ram,
-                threads = measured?.threads ?: app.engines.threads,
+                threads = measured?.threads ?: threads,
             )
             Gap(14)
 
@@ -117,22 +114,20 @@ fun BenchmarkScreen(onBack: () -> Unit, onModels: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Gap(10)
-                    Button(onClick = onModels, shape = RoundedCornerShape(14.dp)) { Text("Escolher modelos") }
+                    Button(onClick = onModels) { Text("Escolher modelos") }
                 }
                 else -> {
                     Button(
                         onClick = { runner.start() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(16.dp),
                     ) {
-                        Icon(Icons.Outlined.Speed, null, modifier = Modifier.size(20.dp))
+                        Icon(Ic.gauge, null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(if (state.report == null) "Iniciar teste" else "Refazer teste")
                     }
                     Gap(6)
                     Text(
-                        "Serão testados ${plan.size} ${if (plan.size == 1) "modelo" else "modelos"}: ${plan.joinToString { it.name }}. " +
-                            "Leva de 1 a 4 minutos; deixe o app aberto.",
+                        "Leva de 1 a 4 minutos. Deixe o app aberto e, de preferência, o celular fora do carregador.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp),
@@ -169,33 +164,15 @@ fun BenchmarkScreen(onBack: () -> Unit, onModels: () -> Unit) {
 @Composable
 private fun IntroCard(device: String, ram: Double, threads: Int) {
     val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.surfaceContainerLow)))
-            .padding(18.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(scheme.primary),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Speed, null, tint = scheme.onPrimary, modifier = Modifier.size(22.dp)) }
-            Spacer(Modifier.width(12.dp))
-            Text("Qual combinação é a melhor para você?", style = MaterialTheme.typography.titleMedium, color = scheme.onPrimaryContainer)
-        }
-        Gap(10)
+    Column(Modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Quanto você espera pelo texto?", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "O teste roda cada modelo instalado neste celular com o mesmo áudio (15 s de fala) e o mesmo ditado, " +
-                "e calcula quanto tempo você esperaria pelo texto pronto em cada combinação de voz + revisão.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
+            "O teste roda os modelos baixados com o mesmo áudio e o mesmo ditado, e acha o ajuste que deixa a IA mais rápida no processador deste celular.",
+            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
         )
-        Gap(10)
         Text(
-            "$device · ${ram.roundToInt()} GB de memória · $threads núcleos rápidos",
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.primary,
+            "$device, ${ram.roundToInt()} GB de memória" + if (threads > 0) ", $threads núcleos em uso" else "",
+            style = MaterialTheme.typography.labelMedium, color = scheme.primary,
         )
     }
 }
@@ -222,16 +199,16 @@ private fun RunningCard(state: BenchmarkState, onCancel: () -> Unit) {
             state.plan.forEachIndexed { i, spec ->
                 Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     when {
-                        i < state.current -> Icon(Icons.Filled.CheckCircle, null, tint = scheme.tertiary, modifier = Modifier.size(18.dp))
+                        i < state.current -> Icon(Ic.checkCircle, null, tint = scheme.tertiary, modifier = Modifier.size(18.dp))
                         i == state.current -> CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                        else -> Icon(Icons.Outlined.HourglassEmpty, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        else -> Icon(Ic.hourglass, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(spec.name, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             Gap(8)
-            OutlinedButton(onClick = onCancel, shape = RoundedCornerShape(12.dp)) { Text("Cancelar") }
+            OutlinedButton(onClick = onCancel) { Text("Cancelar") }
         }
     }
 }
@@ -248,17 +225,17 @@ private fun Results(
     onUse: (ComboEstimate) -> Unit,
     onModels: () -> Unit,
 ) {
-    val speechModels = ModelCatalog.speechModels.filter { showAll || it.id in installed || report.speechFor(it.id) != null }
-    val textModels = ModelCatalog.textModels.filter { showAll || it.id in installed || report.textFor(it.id) != null }
+    val speechModels = ModelCatalog.offered(ModelKind.SPEECH, installed).filter { showAll || it.id in installed || report.speechFor(it.id) != null }
+    val textModels = ModelCatalog.offered(ModelKind.TEXT, installed).filter { showAll || it.id in installed || report.textFor(it.id) != null }
     val combos = remember(report, showAll, installed, transcribeDuringPauses) {
         BenchmarkMath.combinations(report, speechModels, textModels, transcribeDuringPauses, includeWithoutRevision = false)
     }
     val badges = remember(combos) { BenchmarkMath.badges(combos) }
     val slowest = combos.maxOfOrNull { it.waitMs[1] }?.coerceAtLeast(1.0) ?: 1.0
 
-    SectionTitle("Tempo de espera por combinação")
+    SectionTitle("Do fim da fala ao texto pronto")
     Text(
-        "Quanto tempo leva entre você parar de falar e o texto revisado aparecer. Parte da transcrição já acontece enquanto você fala.",
+        "O que dá para adiantar enquanto você fala já está descontado.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
@@ -273,7 +250,7 @@ private fun Results(
     Gap(10)
     if (combos.isEmpty()) {
         Text(
-            if (report.text.isEmpty()) "Baixe também um modelo de revisão (LLM) e refaça o teste para comparar combinações."
+            if (report.text.isEmpty()) "Baixe também um modelo de revisão e refaça o teste."
             else "Nenhuma combinação disponível.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -295,14 +272,14 @@ private fun Results(
     }
 
     if (report.speech.isNotEmpty()) {
-        SectionTitle("Modelos de voz (Whisper)")
+        SectionTitle("Para ouvir")
         report.speech.forEach { b ->
             ModelCatalog.byId(b.modelId)?.let { SpeechResult(it, b) }
             Gap(10)
         }
     }
     if (report.text.isNotEmpty()) {
-        SectionTitle("Modelos de revisão (LLM)")
+        SectionTitle("Para revisar")
         report.text.forEach { b ->
             ModelCatalog.byId(b.modelId)?.let { TextResult(it, b) }
             Gap(10)
@@ -342,10 +319,9 @@ private fun ComboCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(scheme.surfaceContainerLow)
-            .border(if (active) 2.dp else 1.dp, if (active) scheme.primary else scheme.outlineVariant, RoundedCornerShape(20.dp))
-            .padding(16.dp),
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (active) scheme.primaryContainer else scheme.surfaceContainerLow)
+            .padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
@@ -372,9 +348,9 @@ private fun ComboCard(
                     )
                     Text(
                         when (words) {
-                            15 -> "mensagem (15 palavras)"
-                            50 -> "parágrafo (50)"
-                            else -> "texto longo (150)"
+                            15 -> "15 palavras"
+                            50 -> "50 palavras"
+                            else -> "150 palavras"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.onSurfaceVariant,
@@ -389,7 +365,7 @@ private fun ComboCard(
                     .fillMaxWidth(fraction.coerceIn(0.04f, 1f))
                     .height(6.dp)
                     .clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(Color(0xFF5CC98B), scheme.primary))),
+                    .background(scheme.primary),
             )
         }
         Gap(12)
@@ -472,16 +448,15 @@ private fun ResultCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(MaterialTheme.shapes.medium)
             .background(scheme.surfaceContainerLow)
-            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp))
             .clickable(onClick = onToggle)
             .animateContentSize()
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = scheme.onSurfaceVariant)
+            Icon(if (open) Ic.up else Ic.down, null, tint = scheme.onSurfaceVariant)
         }
         Gap(6)
         lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant) }

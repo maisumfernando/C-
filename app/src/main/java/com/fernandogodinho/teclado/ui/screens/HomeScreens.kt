@@ -1,8 +1,9 @@
 package com.fernandogodinho.teclado.ui.screens
 
+import com.fernandogodinho.teclado.ui.theme.Ic
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,26 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Tv
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,10 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fernandogodinho.teclado.R
 import android.content.Intent
@@ -71,6 +53,9 @@ import com.fernandogodinho.teclado.models.formatBytes
 import com.fernandogodinho.teclado.ui.MainActivity
 import com.fernandogodinho.teclado.ui.SetupState
 import com.fernandogodinho.teclado.ui.components.Gap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.fernandogodinho.teclado.ui.components.ActionCard
 import com.fernandogodinho.teclado.ui.components.GroupDivider
 import com.fernandogodinho.teclado.ui.components.NavRow
 import com.fernandogodinho.teclado.ui.components.SectionTitle
@@ -79,13 +64,10 @@ import com.fernandogodinho.teclado.ui.components.SettingsGroup
 @Composable
 fun AppLogo(size: Int = 64) {
     Box(
-        Modifier
-            .size(size.dp)
-            .clip(RoundedCornerShape((size * 0.3f).dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF4E6BFF), Color(0xFF2B3FB8)))),
+        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.27f).dp)).background(Brush.radialGradient(listOf(Color(0xFF4A2C1A), Color(0xFF1C0F08)))),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Outlined.AutoAwesome, null, tint = Color.White, modifier = Modifier.size((size * 0.48f).dp))
+        Image(painterResource(R.drawable.marca), null, modifier = Modifier.size((size * 0.52f).dp))
     }
 }
 
@@ -113,25 +95,25 @@ fun OnboardingScreen(
         Gap(36)
         AppLogo(68)
         Gap(22)
-        Text("Bem-vindo ao ${stringResource(R.string.app_name)}", style = MaterialTheme.typography.headlineMedium)
-        Gap(8)
+        Text("Fale. O texto sai pronto.", style = MaterialTheme.typography.displaySmall)
+        Gap(12)
         Text(
-            "Fale naturalmente e receba um texto revisado, em português impecável. Tudo acontece no seu celular: nenhum áudio sai do aparelho.",
+            "Este teclado escreve o que você diz e revisa o português no próprio celular. Nenhum áudio sai do aparelho.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Gap(26)
 
-        StepCard(1, "Ative o teclado", "Ligue este teclado nas configurações de teclado do Android.", setup.enabled, "Ativar", onEnable)
-        Gap(10)
-        StepCard(2, "Selecione o teclado", "Defina-o como o teclado atual do celular.", setup.selected, "Selecionar", onSelect, enabled = setup.enabled)
-        Gap(10)
-        StepCard(3, "Permita o microfone", "Necessário para o ditado. O áudio nunca é gravado nem enviado.", setup.micGranted, "Permitir", onMic)
-        Gap(10)
+        StepCard(1, "Ative o teclado", "Nas configurações de teclado do Android.", setup.enabled, "Ativar", onEnable)
+        Gap(8)
+        StepCard(2, "Escolha este teclado", "Ele passa a abrir em todos os aplicativos.", setup.selected, "Selecionar", onSelect, enabled = setup.enabled)
+        Gap(8)
+        StepCard(3, "Permita o microfone", "Só é usado enquanto você dita.", setup.micGranted, "Permitir", onMic)
+        Gap(8)
         StepCard(
             4,
             "Baixe os modelos de IA",
-            "Recomendado para o seu aparelho: ${speech.name} + ${text.name} (${formatBytes(speech.sizeBytes + text.sizeBytes)}). O download é feito uma única vez.",
+            "Um para ouvir (${speech.name}) e um para revisar (${text.name}). São ${formatBytes(speech.sizeBytes + text.sizeBytes + (text.companion?.sizeBytes ?: 0))}, uma vez só.",
             setup.speechModelReady,
             "Escolher",
             onModels,
@@ -144,7 +126,6 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 54.dp),
-            shape = RoundedCornerShape(16.dp),
         ) {
             Text("Começar a usar")
         }
@@ -166,37 +147,20 @@ private fun StepCard(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(scheme.surfaceContainerLow)
-            .border(1.dp, if (done) scheme.primary.copy(alpha = 0.35f) else scheme.outlineVariant, RoundedCornerShape(20.dp))
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(if (done) scheme.primary else scheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (done) {
-                Icon(Icons.Filled.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
-            } else {
-                Text("$number", style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer)
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(if (done) scheme.surfaceContainerLow.copy(alpha = 0.55f) else scheme.surfaceContainerLow).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.size(34.dp), contentAlignment = Alignment.CenterStart) {
+                if (done) Icon(Ic.checkCircle, "Feito", tint = scheme.tertiary, modifier = Modifier.size(27.dp))
+                else Text("$number", style = MaterialTheme.typography.headlineMedium, color = scheme.primary)
             }
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Gap(2)
-            Text(description, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        }
-        if (!done) {
-            Spacer(Modifier.width(10.dp))
-            FilledTonalButton(onClick = onAction, enabled = enabled, shape = RoundedCornerShape(12.dp)) { Text(action) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = if (done) scheme.onSurfaceVariant else scheme.onSurface)
+                if (!done) {
+                    Text(description, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    Gap(6)
+                    Button(onClick = onAction, enabled = enabled) { Text(action) }
+                }
+            }
         }
     }
 }
@@ -226,14 +190,14 @@ fun HomeScreen(
             .navigationBarsPadding()
             .padding(horizontal = 18.dp),
     ) {
-        Gap(20)
+        Gap(24)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AppLogo(44)
-            Spacer(Modifier.width(14.dp))
+            AppLogo(52)
+            Spacer(Modifier.width(15.dp))
             Column {
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                 Text(
-                    if (setup.complete) "Pronto para ditar" else "Configuração pendente",
+                    if (setup.complete) "Pronto para ditar" else "Falta terminar a configuração",
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (setup.complete) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                 )
@@ -241,149 +205,79 @@ fun HomeScreen(
         }
 
         AnimatedVisibility(!setup.complete) {
-            Column {
-                Gap(16)
-                if (!setup.enabled) Warning("O teclado está desativado nas configurações.", "Ativar", onEnable)
-                else if (!setup.selected) Warning("Este não é o teclado atual.", "Selecionar", onSelect)
-                if (!setup.micGranted) { Gap(8); Warning("O microfone não foi permitido.", "Permitir", onMic) }
-                if (!setup.speechModelReady) { Gap(8); Warning("Nenhum modelo de voz instalado.", "Baixar") { navigate(MainActivity.ROUTE_MODELS) } }
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!setup.enabled) ActionCard("O teclado está desativado", "", "Ativar", icon = Ic.warning, alert = true, onAction = onEnable)
+                else if (!setup.selected) ActionCard("Outro teclado está em uso", "", "Usar este", icon = Ic.warning, alert = true, onAction = onSelect)
+                if (!setup.micGranted) ActionCard("O microfone não foi permitido", "", "Permitir", icon = Ic.mic, alert = true, onAction = onMic)
+                if (!setup.speechModelReady) ActionCard("Falta o modelo de voz", "Sem ele não dá para ditar.", "Escolher", icon = Ic.download, alert = true) { navigate(MainActivity.ROUTE_MODELS) }
             }
         }
 
         val updates by app.updates.status.collectAsState()
         if (updates.appUpdateAvailable) {
             Gap(16)
-            InfoCard(
-                title = "Nova versão ${updates.appRelease?.versionName} disponível",
-                text = updates.appRelease?.notes?.ifBlank { null } ?: "Baixe pelo site oficial para receber as novidades.",
-                action = "Abrir site",
+            ActionCard(
+                "Versão ${updates.appRelease?.versionName} disponível",
+                updates.appRelease?.notes?.ifBlank { null } ?: "Baixe pelo site oficial.",
+                "Abrir o site", icon = Ic.download,
             ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ProjectInfo.WEBSITE))) }
-        }
-        if (OemTips.isHuaweiFamily) {
+        } else if (setup.complete && updates.modelUpdates.isNotEmpty()) {
             Gap(16)
-            InfoCard(
-                title = "Dica para celulares ${OemTips.brandName}",
-                text = "Nos campos de senha, a ${OemTips.brandName} usa o próprio “Teclado seguro”. Para ditar senhas com este teclado, " +
-                    "desative “Teclado seguro” nas configurações de idioma e entrada.",
-                action = "Abrir configurações",
-            ) { OemTips.openKeyboardSettings(context) }
+            ActionCard(
+                "Há modelos melhores para baixar",
+                updates.modelUpdates.joinToString("\n") { (_, newer) -> "${newer.name}: ${newer.description}" },
+                "Ver modelos", icon = Ic.sparkle,
+            ) { navigate(MainActivity.ROUTE_MODELS) }
         }
 
-        SectionTitle("Experimente")
+        Gap(18)
         OutlinedTextField(
             value = tryText,
             onValueChange = { tryText = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 120.dp),
-            placeholder = {
-                Text("Toque aqui e use o microfone do teclado. Fale como quiser: o texto chega revisado.")
-            },
-            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 132.dp),
+            textStyle = MaterialTheme.typography.bodyLarge,
+            placeholder = { Text("Toque aqui e experimente ditar.", style = MaterialTheme.typography.bodyLarge) },
+            shape = MaterialTheme.shapes.medium,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                unfocusedBorderColor = Color.Transparent,
             ),
         )
 
-        SectionTitle("Ajustes")
+        SectionTitle("Ditado e revisão")
         SettingsGroup {
-            NavRow(
-                Icons.Outlined.Memory,
-                "Modelos de IA",
-                subtitle = listOfNotNull(speech?.name, text?.name).joinToString(" · ").ifEmpty { "Nenhum modelo instalado" },
-            ) { navigate(MainActivity.ROUTE_MODELS) }
+            NavRow(Ic.mic, "Ditado", subtitle = "${settings.language.label}, ${settings.polishStyle.label.replaceFirstChar { it.lowercase() }}") { navigate(MainActivity.ROUTE_DICTATION) }
+            GroupDivider()
+            NavRow(Ic.cpu, "Modelos de IA", subtitle = listOfNotNull(speech?.name, text?.name).joinToString(" e ").ifEmpty { "Nenhum baixado" }) { navigate(MainActivity.ROUTE_MODELS) }
             GroupDivider()
             val bench by app.benchmark.state.collectAsState()
-            NavRow(
-                Icons.Outlined.Speed,
-                "Teste de velocidade",
-                subtitle = bench.report?.let { "Medido neste celular · toque para ver as combinações" }
-                    ?: "Compare os modelos e as combinações no seu celular",
-            ) { navigate(MainActivity.ROUTE_BENCHMARK) }
+            NavRow(Ic.gauge, "Teste de velocidade", subtitle = if (bench.report != null) "Já medido neste celular" else "Ajusta a IA ao processador deste celular") { navigate(MainActivity.ROUTE_BENCHMARK) }
             GroupDivider()
-            NavRow(
-                Icons.Outlined.Mic,
-                "Ditado",
-                subtitle = "${settings.language.label} · ${settings.polishStyle.label}",
-            ) { navigate(MainActivity.ROUTE_DICTATION) }
-            GroupDivider()
-            NavRow(Icons.Outlined.Keyboard, "Teclado", subtitle = "Aparência, vibração e autocorreção") { navigate(MainActivity.ROUTE_KEYBOARD) }
-            GroupDivider()
-            NavRow(
-                Icons.Outlined.MenuBook,
-                "Vocabulário pessoal",
-                subtitle = "Nomes e termos que você usa",
-                trailing = settings.vocabulary.size.takeIf { it > 0 }?.toString(),
-            ) { navigate(MainActivity.ROUTE_VOCABULARY) }
-            GroupDivider()
-            NavRow(Icons.Outlined.BookmarkBorder, "Respostas e atalhos", subtitle = "Assinatura, endereço e respostas com /atalho") { navigate(MainActivity.ROUTE_SNIPPETS) }
-            GroupDivider()
-            NavRow(Icons.Outlined.Tv, "Teclado na TV", subtitle = "Digite e dite na TV pelo celular") { navigate(MainActivity.ROUTE_TV) }
-            GroupDivider()
-            NavRow(Icons.Outlined.Info, "Privacidade e sobre") { navigate(MainActivity.ROUTE_ABOUT) }
-            GroupDivider()
-            NavRow(Icons.Outlined.FavoriteBorder, "Apoie o projeto", subtitle = "Sobre o Fernando Godinho e a chave Pix") { navigate(MainActivity.ROUTE_SUPPORT) }
+            NavRow(Ic.book, "Vocabulário", subtitle = "Nomes e termos que você usa", trailing = settings.vocabulary.size.takeIf { it > 0 }?.toString()) { navigate(MainActivity.ROUTE_VOCABULARY) }
         }
-
-        SectionTitle("Como funciona")
+        SectionTitle("Digitação")
         SettingsGroup {
-            HowRow(Icons.Outlined.Mic, "Fale", "Toque no microfone (ou segure para falar). As pausas são transcritas enquanto você continua falando.")
+            NavRow(Ic.keyboard, "Teclado", subtitle = "Tema ${settings.keyboardTheme.label}, correção e gestos") { navigate(MainActivity.ROUTE_KEYBOARD) }
             GroupDivider()
-            HowRow(Icons.Outlined.AutoAwesome, "Revisão por IA", "Vícios de linguagem, repetições e autocorreções somem. O texto sai na norma-padrão, preservando o que você disse.")
+            NavRow(Ic.bookmark, "Respostas salvas", subtitle = "Assinatura, endereço e o que você repete") { navigate(MainActivity.ROUTE_SNIPPETS) }
             GroupDivider()
-            HowRow(Icons.Outlined.Lock, "Privado de verdade", "Whisper e o modelo de texto rodam no processador do seu celular. Sem nuvem, sem conta.")
-            GroupDivider()
-            HowRow(Icons.Outlined.Bolt, "Também para texto digitado", "Use o botão ✦ da barra do teclado para revisar um texto selecionado.")
+            NavRow(Ic.tv, "Digitar na TV", subtitle = "Escreva e dite na TV pelo celular") { navigate(MainActivity.ROUTE_TV) }
         }
-        Gap(28)
-    }
-}
-
-@Composable
-private fun HowRow(icon: ImageVector, title: String, text: String) {
-    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-        com.fernandogodinho.teclado.ui.components.IconBadge(icon)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (OemTips.isHuaweiFamily) {
+            Gap(20)
+            ActionCard(
+                "Senhas nos celulares ${OemTips.brandName}",
+                "Nos campos de senha, a ${OemTips.brandName} abre o teclado dela. Para usar este, desligue “Teclado seguro” nas configurações de idioma e entrada.",
+                "Abrir configurações", icon = Ic.lock,
+            ) { OemTips.openKeyboardSettings(context) }
         }
-    }
-}
-
-@Composable
-private fun Warning(text: String, action: String, onAction: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(scheme.error.copy(alpha = 0.08f))
-            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Outlined.WarningAmber, null, tint = scheme.error, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        TextButton(onClick = onAction) { Text(action) }
-    }
-}
-
-@Composable
-private fun InfoCard(title: String, text: String, action: String, onAction: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(scheme.primaryContainer.copy(alpha = 0.6f))
-            .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = scheme.onPrimaryContainer)
-        Gap(4)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer.copy(alpha = 0.85f), modifier = Modifier.padding(end = 8.dp))
-        TextButton(onClick = onAction) { Text(action) }
+        Gap(20)
+        SettingsGroup {
+            NavRow(Ic.shield, "Privacidade e sobre") { navigate(MainActivity.ROUTE_ABOUT) }
+            GroupDivider()
+            NavRow(Ic.heart, "Apoiar o projeto") { navigate(MainActivity.ROUTE_SUPPORT) }
+        }
+        Gap(32)
     }
 }

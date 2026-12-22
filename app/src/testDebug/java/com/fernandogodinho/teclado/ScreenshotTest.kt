@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.fernandogodinho.teclado.core.DictationLanguage
 import com.fernandogodinho.teclado.core.PolishStyle
+import com.fernandogodinho.teclado.core.ThemeMode
 import com.fernandogodinho.teclado.dictation.DictationMode
 import com.fernandogodinho.teclado.dictation.DictationPhase
 import com.fernandogodinho.teclado.dictation.DictationSession
@@ -30,6 +32,7 @@ import com.fernandogodinho.teclado.ui.screens.KeyboardSettingsScreen
 import com.fernandogodinho.teclado.ui.screens.HomeScreen
 import com.fernandogodinho.teclado.ui.screens.ModelsScreen
 import com.fernandogodinho.teclado.ui.screens.OnboardingScreen
+import com.fernandogodinho.teclado.ui.theme.FgTheme
 import com.fernandogodinho.teclado.ui.theme.TecladoTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Before
@@ -186,11 +189,11 @@ class ScreenshotTest {
         threads = 4,
         appVersion = "1.1.0",
         speech = listOf(
-            SpeechBench("whisper-base-q8", 310, 1_150, 15_400, "As crônicas da vila de Itaguaí dizem que em tempos remotos vivera ali um certo médico, o doutor Simão Bacamarte, filho da nobreza da terra e o maior dos médicos do Brasil, de Portugal e das Espanhas.", 0.89),
+            SpeechBench("parakeet-v3-q8", 610, 1_030, 15_400, "As crônicas da vila de Itaguaí dizem que em tempos remotos vivera ali um certo médico, o doutor Simão Bacamarte, filho da nobreza da terra e o maior dos médicos do Brasil, de Portugal e das Espanhas.", 0.89),
             SpeechBench("whisper-large-v3-turbo-q5", 1_900, 9_800, 15_400, "As crônicas da vila de Itaguaí dizem que, em tempos remotos, vivera ali um certo médico, o doutor Simão Bacamarte, filho da nobreza da terra e o maior dos médicos do Brasil, de Portugal e das Espanhas.", 1.0),
         ),
         text = listOf(
-            TextBench("gemma-4-e2b-q4", 2_400, 5_100, 55, 82, 64, 900, 6_300, "A reunião de amanhã será às 16h. Peço que cada um traga os números do mês, pois o diretor vai querer ver tudo. Quem não puder comparecer, por favor, avise-me até hoje à noite."),
+            TextBench("gemma-4-e2b-qat", 1_900, 20, 55, 82, 64, 700, 2_400, "A reunião de amanhã será às 16h. Peço que cada um traga os números do mês, pois o diretor vai querer ver tudo. Quem não puder comparecer, por favor, avise-me até hoje à noite."),
         ),
     )
 
@@ -291,22 +294,92 @@ class ScreenshotTest {
         shot("keyboard_tool_preview")
     }
 
-    private fun themed(theme: com.fernandogodinho.teclado.ime.ui.KeyboardThemeId, name: String) {
+    /** One keyboard per theme, light and dark, for the website and for a quick visual check. */
+    @Test
+    fun themes() {
         val app = RuntimeEnvironment.getApplication() as TecladoApp
-        app.settings.setKeyboardTheme(theme)
-        Thread.sleep(300)
-        keyboard { c, _ -> c.showPreview(null, listOf(Suggestion("voce", verbatim = true), Suggestion("você", autoCorrect = true), Suggestion("vocês"))) }
-        shot(name)
-        app.settings.setKeyboardTheme(com.fernandogodinho.teclado.ime.ui.KeyboardThemeId.CLASSIC)
-        Thread.sleep(300)
+        val service = Robolectric.buildService(TecladoIme::class.java).create().get()
+        service.controller.onStartInput(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT; imeOptions = EditorInfo.IME_ACTION_SEND })
+        service.controller.showPreview(null, listOf(Suggestion("voce", verbatim = true), Suggestion("você", autoCorrect = true), Suggestion("vocês")))
+        compose.setContent { Box(Modifier.background(Color(0xFF9A9A96))) { KeyboardRoot(service, service.controller) } }
+        for (theme in FgTheme.entries) for (mode in listOf(ThemeMode.DARK, ThemeMode.LIGHT)) {
+            app.settings.setKeyboardTheme(theme)
+            app.settings.setTheme(mode)
+            compose.waitUntil(5_000) { app.settings.current.let { it.keyboardTheme == theme && it.theme == mode } }
+            compose.waitForIdle()
+            shot("tema_${theme.name.lowercase()}_${if (mode == ThemeMode.DARK) "escuro" else "claro"}")
+        }
+        app.settings.setKeyboardTheme(FgTheme.CAFE)
+        app.settings.setTheme(ThemeMode.SYSTEM)
+        compose.waitUntil(5_000) { app.settings.current.theme == ThemeMode.SYSTEM }
     }
 
-    @Test fun themeGraphite() = themed(com.fernandogodinho.teclado.ime.ui.KeyboardThemeId.GRAPHITE, "theme_graphite")
-    @Test fun themeMidnight() = themed(com.fernandogodinho.teclado.ime.ui.KeyboardThemeId.MIDNIGHT, "theme_midnight")
-    @Test fun themeSage() = themed(com.fernandogodinho.teclado.ime.ui.KeyboardThemeId.SAGE, "theme_sage")
-    @Test fun themeSand() = themed(com.fernandogodinho.teclado.ime.ui.KeyboardThemeId.SAND, "theme_sand")
-    @Test fun themeLavender() = themed(com.fernandogodinho.teclado.ime.ui.KeyboardThemeId.LAVENDER, "theme_lavender")
-    @Test fun themeHighContrast() = themed(com.fernandogodinho.teclado.ime.ui.KeyboardThemeId.HIGH_CONTRAST, "theme_high_contrast")
+    private fun live(app: TecladoApp, state: DictationUiState, wave: FloatArray = levels()) =
+        DictationSession(app, app.appScope, PolishStyle.FORMAL, DictationLanguage.PT, vocabulary = emptyList(), onFinished = {}).also { it.showPreviewState(state, wave) }
+
+    @Test
+    fun dictationLiveDark() {
+        RuntimeEnvironment.setQualifiers("+night")
+        keyboard { c, app ->
+            val done = "Pessoal, amanhã a agência abrirá às 8h por causa da perícia."
+            val heard = "pessoal só pra avisar que amanhã a agência vai abrir às oito por causa da perícia. Quem tiver atendimento marcado antes das dez precisa chegar"
+            c.showPreview(live(app, DictationUiState(phase = DictationPhase.LISTENING, transcript = heard, settled = 118, polished = done, polishedUpTo = 82, speaking = true, elapsedMs = 21_000)))
+        }
+        shot("dictation_live_dark")
+    }
+
+    @Test
+    fun dictationReview() {
+        keyboard { c, app ->
+            c.showPreview(live(app, DictationUiState(phase = DictationPhase.DONE, transcript = "cara o vídeo novo ficou muito bom", polished = "O vídeo novo ficou muito bom. A parte da câmera ficou ótima.", usedModel = true), FloatArray(48)))
+        }
+        shot("dictation_review")
+    }
+
+    @Test
+    fun toolWriting() {
+        keyboard { c, _ ->
+            c.showSmartPreview(
+                result = com.fernandogodinho.teclado.ime.ToolResult(
+                    tool = com.fernandogodinho.teclado.engine.WritingTool.EMAIL, original = "avisar que o relatório atrasa um dia",
+                    output = "Prezada equipe,\n\nInformo que o relatório será entregue amanhã", replaceSelection = false, beforeLen = 0, afterLen = 0, writing = true,
+                ),
+            )
+        }
+        shot("keyboard_tool_writing")
+    }
+
+    @Test
+    fun emojis() {
+        keyboard { c, _ -> c.showPanel(com.fernandogodinho.teclado.ime.Panel.EMOJI) }
+        compose.waitUntil(8_000) { runCatching { compose.onNodeWithText("Carinhas").assertExists() }.isSuccess }
+        shot("keyboard_emoji")
+    }
+
+    @Test
+    fun clipboardAndReplies() {
+        keyboard { c, _ ->
+            c.clipboard.items.add(com.fernandogodinho.teclado.ime.ClipItem("Rua das Acácias, 120, Plano Diretor Sul, Palmas", 1, pinned = true))
+            c.clipboard.items.add(com.fernandogodinho.teclado.ime.ClipItem("O código de rastreio é BR123456789BR", 2))
+            c.showPanel(com.fernandogodinho.teclado.ime.Panel.CLIPBOARD)
+        }
+        shot("keyboard_clipboard")
+    }
+
+    @Test
+    fun symbols() {
+        keyboard { c, _ -> c.onAction(com.fernandogodinho.teclado.ime.layout.KeyAction.ToSymbols) }
+        shot("keyboard_symbols")
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rBR-w320dp-h640dp-xhdpi")
+    fun smallPhone() {
+        keyboard { c, app ->
+            c.showPreview(live(app, DictationUiState(phase = DictationPhase.LISTENING, transcript = "em um celular pequeno o texto também cabe", settled = 20, speaking = true, elapsedMs = 9_000)))
+        }
+        shot("small_dictation")
+    }
 
     @Test
     fun keyboardSettingsLight() {

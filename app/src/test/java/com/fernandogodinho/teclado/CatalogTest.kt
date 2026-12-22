@@ -69,4 +69,23 @@ class CatalogTest {
         assertEquals(10100, r.versionCode)
         assertTrue(runCatching { UpdateChecker.parseRelease("""{"versionName":"<script>","versionCode":1}""") }.isFailure)
     }
+
+    @Test
+    fun companionsAreFilesButNotChoices() {
+        val gemma = ModelCatalog.byId("gemma-4-e2b-qat")!!
+        val companion = gemma.companion!!
+        assertTrue(companion in ModelCatalog.files)
+        assertFalse(companion in ModelCatalog.all)
+        assertTrue(SecureHttp.isAllowedModelUrl(companion.url))
+        assertEquals(companion, ModelCatalog.byId(companion.id))
+        assertEquals(ModelCatalog.files.size, ModelCatalog.files.map { it.localFileName }.toSet().size)
+    }
+
+    @Test
+    fun oldModelsAreOfferedTheBetterOneOnce() {
+        val updates = ModelCatalog.updatesFor(setOf("whisper-large-v3-turbo-q5", "whisper-small-q8", "gemma-4-e2b-q4"))
+        assertEquals(listOf("parakeet-v3-q8", "gemma-4-e2b-qat"), updates.map { it.second.id })
+        assertFalse(ModelCatalog.offered(com.fernandogodinho.teclado.models.ModelKind.TEXT, emptySet()).any { it.retired })
+        assertEquals("parakeet-v3-q8" to "gemma-4-e2b-qat", ModelCatalog.recommended(12.0).let { it.first.id to it.second.id })
+    }
 }

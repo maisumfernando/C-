@@ -1,7 +1,7 @@
 package com.fernandogodinho.teclado.core
 
 import android.content.Context
-import com.fernandogodinho.teclado.ime.ui.KeyboardThemeId
+import com.fernandogodinho.teclado.ui.theme.FgTheme
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -75,7 +75,8 @@ data class AppSettings(
     val pauseToTranscribe: Boolean = true,
     // Keyboard
     val theme: ThemeMode = ThemeMode.SYSTEM,
-    val keyboardTheme: KeyboardThemeId = KeyboardThemeId.CLASSIC,
+    /** Colours of the keyboard and of the app. */
+    val keyboardTheme: FgTheme = FgTheme.CAFE,
     val numberRow: Boolean = false,
     val haptics: Boolean = true,
     val sound: Boolean = false,
@@ -176,7 +177,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     fun setTunedThreads(v: Int) = update { it[K.tunedThreads] = v.coerceIn(0, 12) }
     fun setPauseToTranscribe(v: Boolean) = update { it[K.pauseToTranscribe] = v }
     fun setTheme(v: ThemeMode) = update { it[K.theme] = v.name }
-    fun setKeyboardTheme(v: KeyboardThemeId) = update { it[K.keyboardTheme] = v.name }
+    fun setKeyboardTheme(v: FgTheme) = update { it[K.keyboardTheme] = v.name }
     fun setNumberRow(v: Boolean) = update { it[K.numberRow] = v }
     fun setHaptics(v: Boolean) = update { it[K.haptics] = v }
     fun setSound(v: Boolean) = update { it[K.sound] = v }
@@ -226,7 +227,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             vocabulary = this[K.vocabulary] ?: d.vocabulary,
             pauseToTranscribe = this[K.pauseToTranscribe] ?: d.pauseToTranscribe,
             theme = enumOr(this[K.theme], d.theme),
-            keyboardTheme = enumOr(this[K.keyboardTheme], d.keyboardTheme),
+            keyboardTheme = FgTheme.of(this[K.keyboardTheme]),
             numberRow = this[K.numberRow] ?: d.numberRow,
             haptics = this[K.haptics] ?: d.haptics,
             sound = this[K.sound] ?: d.sound,

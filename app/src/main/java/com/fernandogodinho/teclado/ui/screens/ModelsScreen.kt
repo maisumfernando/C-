@@ -1,8 +1,8 @@
 package com.fernandogodinho.teclado.ui.screens
 
+import com.fernandogodinho.teclado.ui.theme.Ic
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,15 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -34,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,11 +50,16 @@ import com.fernandogodinho.teclado.models.ModelCatalog
 import com.fernandogodinho.teclado.models.ModelKind
 import com.fernandogodinho.teclado.models.ModelSpec
 import com.fernandogodinho.teclado.models.formatBytes
+import androidx.compose.foundation.layout.PaddingValues
+import com.fernandogodinho.teclado.ui.components.ActionCard
 import com.fernandogodinho.teclado.ui.components.AppTopBar
 import com.fernandogodinho.teclado.ui.components.Gap
 import com.fernandogodinho.teclado.ui.components.MeterBars
 import com.fernandogodinho.teclado.ui.components.Pill
+import com.fernandogodinho.teclado.ui.components.NavRow
+import com.fernandogodinho.teclado.ui.components.SectionNote
 import com.fernandogodinho.teclado.ui.components.SectionTitle
+import com.fernandogodinho.teclado.ui.components.SettingsGroup
 
 @Composable
 fun ModelsScreen(onBack: () -> Unit, onBenchmark: () -> Unit = {}) {
@@ -104,71 +100,70 @@ fun ModelsScreen(onBack: () -> Unit, onBenchmark: () -> Unit = {}) {
                 Gap(14)
             }
             // Re-read the lists whenever the online catalog adds models.
-            val knownSpeech = remember(catalogRevision) { ModelCatalog.speechModels }
-            val knownText = remember(catalogRevision) { ModelCatalog.textModels }
-            val needsPack = installed.none { id -> ModelCatalog.byId(id)?.kind == ModelKind.SPEECH } ||
-                installed.none { id -> ModelCatalog.byId(id)?.kind == ModelKind.TEXT }
-            if (needsPack) {
+            val speechModels = remember(catalogRevision, installed) { ModelCatalog.offered(ModelKind.SPEECH, installed) }
+            val textModels = remember(catalogRevision, installed) { ModelCatalog.offered(ModelKind.TEXT, installed) }
+            if (speechModels.none { it.id in installed } || textModels.none { it.id in installed }) {
                 RecommendedPack(recSpeech, recText, ram, installed, downloads) {
-                    if (recSpeech.id !in installed) app.models.download(recSpeech)
-                    if (recText.id !in installed) app.models.download(recText)
+                    app.models.download(recSpeech)
+                    app.models.download(recText)
                 }
+                Gap(14)
+            }
+            // The extra file that makes an installed model write faster.
+            textModels.filter { it.id in installed }.forEach { model ->
+                val companion = model.companion?.takeIf { it.id !in installed } ?: return@forEach
+                val running = downloads[companion.id]?.running == true
+                ActionCard(
+                    "Deixe o ${model.name} mais rápido",
+                    "Um arquivo de ${formatBytes(companion.sizeBytes)} que adivinha as próximas palavras. O texto é o mesmo, só chega antes.",
+                    if (running) "Baixando…" else "Baixar", icon = Ic.bolt,
+                ) { if (!running) app.models.download(companion) }
+                Gap(14)
+            }
+            // Files that a better model has replaced and that nobody uses any more.
+            val replaced = (speechModels + textModels).filter { old ->
+                old.id in installed && old.id != activeSpeech && old.id != activeText && (speechModels + textModels).any { it.id in installed && old.id in it.supersedes }
+            }
+            if (replaced.isNotEmpty()) {
+                ActionCard(
+                    "Libere ${formatBytes(replaced.sumOf { it.sizeBytes })}",
+                    replaced.joinToString(" e ") { it.name } + (if (replaced.size == 1) " foi substituído e não está em uso." else " foram substituídos e não estão em uso."),
+                    if (replaced.size == 1) "Remover" else "Remover os ${replaced.size}", icon = Ic.broom,
+                ) { replaced.forEach { app.models.delete(it) } }
+                Gap(14)
             }
 
-            BenchmarkLink(onBenchmark)
-
-            SectionTitle("Voz → texto (Whisper)")
-            Text(
-                "Transcreve a sua fala. Modelos maiores erram menos, sobretudo com nomes e termos em inglês.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 6.dp, bottom = 10.dp),
-            )
-            knownSpeech.forEach { spec ->
+            val card: @Composable (ModelSpec, String?, String) -> Unit = { spec, active, recommended ->
                 ModelCard(
                     spec = spec,
                     installed = spec.id in installed,
-                    active = spec.id == activeSpeech,
-                    recommended = spec.id == recSpeech.id,
+                    active = spec.id == active,
+                    recommended = spec.id == recommended,
                     download = downloads[spec.id],
                     tooBig = ram + 0.5 < spec.minRamGb,
-                    onSelect = { app.settings.setSpeechModel(spec.id) },
+                    onSelect = { if (spec.kind == ModelKind.SPEECH) app.settings.setSpeechModel(spec.id) else app.settings.setTextModel(spec.id) },
                     onDownload = { app.models.download(spec) },
                     onCancel = { app.models.cancel(spec) },
                     onDelete = { confirmDelete = spec },
                 )
-                Gap(10)
+                Gap(8)
             }
+            SectionTitle("Para ouvir")
+            SectionNote("Transforma a sua voz em texto. Baixe só um: o Parakeet é o melhor para português.")
+            speechModels.forEach { card(it, activeSpeech, recSpeech.id) }
 
-            SectionTitle("Revisão do texto (LLM)")
-            Text(
-                "Reescreve a transcrição em português impecável: tira vícios de linguagem, corrige gramática e pontuação e respeita o que você disse.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 6.dp, bottom = 10.dp),
-            )
-            knownText.forEach { spec ->
-                ModelCard(
-                    spec = spec,
-                    installed = spec.id in installed,
-                    active = spec.id == activeText,
-                    recommended = spec.id == recText.id,
-                    download = downloads[spec.id],
-                    tooBig = ram + 0.5 < spec.minRamGb,
-                    onSelect = { app.settings.setTextModel(spec.id) },
-                    onDownload = { app.models.download(spec) },
-                    onCancel = { app.models.cancel(spec) },
-                    onDelete = { confirmDelete = spec },
-                )
-                Gap(10)
-            }
+            SectionTitle("Para revisar")
+            SectionNote("Corrige o que foi ouvido e faz funcionar as ferramentas de IA do teclado.")
+            textModels.forEach { card(it, activeText, recText.id) }
 
-            Gap(6)
+            Gap(10)
+            SettingsGroup { NavRow(Ic.gauge, "Teste de velocidade", subtitle = "Mede os modelos e ajusta a IA a este celular", onClick = onBenchmark) }
+            Gap(16)
             Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.Top) {
-                Icon(Icons.Outlined.VerifiedUser, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
+                Icon(Ic.shield, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Os arquivos vêm do Hugging Face, fixados em uma versão exata e conferidos por SHA-256 antes do uso. " +
+                    "Os arquivos vêm do Hugging Face, numa versão fixa, e são conferidos por SHA-256 antes do uso. " +
                         "Espaço livre: ${formatBytes(free)} · Memória do aparelho: ${"%.0f".format(ram)} GB.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -182,7 +177,7 @@ fun ModelsScreen(onBack: () -> Unit, onBenchmark: () -> Unit = {}) {
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Remover ${spec.name}?") },
-            text = { Text("O arquivo de ${formatBytes(spec.sizeBytes)} será apagado. Você pode baixá-lo de novo quando quiser.") },
+            text = { Text("Libera ${formatBytes(spec.sizeBytes)}. Você pode baixar de novo quando quiser.") },
             confirmButton = {
                 TextButton(onClick = {
                     app.engines.releaseAll()
@@ -196,44 +191,33 @@ fun ModelsScreen(onBack: () -> Unit, onBenchmark: () -> Unit = {}) {
 }
 
 @Composable
-private fun RecommendedPack(
-    speech: ModelSpec,
-    text: ModelSpec,
-    ram: Double,
-    installed: Set<String>,
-    downloads: Map<String, DownloadState>,
-    onDownload: () -> Unit,
-) {
+private fun RecommendedPack(speech: ModelSpec, text: ModelSpec, ram: Double, installed: Set<String>, downloads: Map<String, DownloadState>, onDownload: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val pending = listOf(speech, text).filter { it.id !in installed }
-    val running = pending.any { downloads[it.id]?.running == true }
+    val pending = listOfNotNull(speech, text, text.companion).filter { it.id !in installed }
+    val states = pending.mapNotNull { downloads[it.id] }.filter { it.running }
     val total = pending.sumOf { it.sizeBytes }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(scheme.primaryContainer)
-            .padding(18.dp),
-    ) {
-        Text("Pacote recomendado", style = MaterialTheme.typography.titleMedium, color = scheme.onPrimaryContainer)
-        Gap(4)
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(scheme.primaryContainer).padding(22.dp)) {
+        Text("O melhor para este celular", style = MaterialTheme.typography.headlineSmall)
+        Gap(8)
         Text(
-            "Escolhido para o seu aparelho (${"%.0f".format(ram)} GB de RAM): ${speech.name} para ouvir e ${text.name} para revisar.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
+            "${speech.name} para ouvir e ${text.name} para revisar, escolhidos para ${"%.0f".format(ram)} GB de memória.",
+            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
         )
-        Gap(14)
-        Button(onClick = onDownload, enabled = !running && pending.isNotEmpty(), shape = RoundedCornerShape(14.dp)) {
-            Icon(Icons.Outlined.CloudDownload, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (running) "Baixando…" else "Baixar tudo · ${formatBytes(total)}")
+        Gap(18)
+        if (states.isEmpty()) {
+            Button(onClick = onDownload, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 13.dp)) {
+                Icon(Ic.download, null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(9.dp))
+                Text("Baixar ${formatBytes(total)}")
+            }
+            Gap(10)
+            Text("De preferência no Wi-Fi. Continua mesmo se você sair daqui.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        } else {
+            val done = pending.sumOf { spec -> downloads[spec.id]?.bytes ?: 0L }
+            LinearProgressIndicator(progress = { if (total > 0) done.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape))
+            Gap(8)
+            Text("${formatBytes(done)} de ${formatBytes(total)}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
-        Gap(6)
-        Text(
-            "Use Wi-Fi: o download continua em segundo plano.",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onPrimaryContainer.copy(alpha = 0.7f),
-        )
     }
 }
 
@@ -251,38 +235,28 @@ private fun ModelCard(
     onDelete: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val border = if (active) scheme.primary else scheme.outlineVariant
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(scheme.surfaceContainerLow)
-            .border(if (active) 1.5.dp else 1.dp, border, RoundedCornerShape(20.dp))
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (active) scheme.primaryContainer else scheme.surfaceContainerLow)
             .clickable(enabled = installed && !active, onClick = onSelect)
-            .padding(16.dp)
+            .padding(18.dp)
             .animateContentSize(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(spec.name, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.width(8.dp))
-                    Pill(spec.badge)
-                }
+                Text(spec.name, style = MaterialTheme.typography.titleLarge)
                 Gap(2)
                 Text(
-                    buildString {
-                        append(formatBytes(spec.sizeBytes))
-                        append(" · ").append(spec.license)
-                        if (recommended) append(" · recomendado")
-                    },
+                    formatBytes(spec.sizeBytes + (spec.companion?.sizeBytes ?: 0)) + ", " + spec.license,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
             }
-            if (active) {
-                Icon(Icons.Filled.CheckCircle, "Em uso", tint = scheme.primary, modifier = Modifier.size(24.dp))
-            }
+            if (active) Icon(Ic.checkCircle, "Em uso", tint = scheme.primary, modifier = Modifier.size(27.dp))
+            else if (recommended) Pill("Recomendado")
+            else Pill(spec.badge, container = scheme.surfaceVariant, content = scheme.onSurfaceVariant)
         }
         Gap(8)
         Text(spec.description, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
@@ -294,7 +268,7 @@ private fun ModelCard(
         if (tooBig && !installed) {
             Gap(8)
             Text(
-                "Pode ficar lento neste aparelho (recomendado ${spec.minRamGb} GB de RAM).",
+                "Pede ${spec.minRamGb} GB de memória. Neste celular pode ficar lento ou fechar.",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.error,
             )
@@ -304,8 +278,8 @@ private fun ModelCard(
             download != null && download.running -> {
                 val label = when (download.phase) {
                     DownloadState.Phase.QUEUED -> "Aguardando conexão…"
-                    DownloadState.Phase.VERIFYING -> "Verificando integridade…"
-                    else -> "${(download.fraction * 100).toInt()}% · ${formatBytes(download.bytes)} de ${formatBytes(download.total)}"
+                    DownloadState.Phase.VERIFYING -> "Conferindo o arquivo…"
+                    else -> "${formatBytes(download.bytes)} de ${formatBytes(download.total)}"
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -328,26 +302,26 @@ private fun ModelCard(
                 if (active) {
                     Text("Em uso", style = MaterialTheme.typography.labelLarge, color = scheme.primary, fontWeight = FontWeight.SemiBold)
                 } else {
-                    FilledTonalButton(onClick = onSelect, shape = RoundedCornerShape(12.dp)) { Text("Usar este") }
+                    FilledTonalButton(onClick = onSelect) { Text("Usar este") }
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Remover", tint = scheme.onSurfaceVariant) }
+                IconButton(onClick = onDelete) { Icon(Ic.trash, "Remover", tint = scheme.onSurfaceVariant) }
             }
             else -> Column {
                 if (download?.phase == DownloadState.Phase.FAILED) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.ErrorOutline, null, tint = scheme.error, modifier = Modifier.size(16.dp))
+                        Icon(Ic.warningCircle, null, tint = scheme.error, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(download.error ?: "O download falhou", style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                     Gap(8)
                 }
                 Box {
-                    OutlinedButton(onClick = onDownload, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.CloudDownload, null, modifier = Modifier.size(18.dp))
+                    FilledTonalButton(onClick = onDownload) {
+                        Icon(Ic.download, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if ((download?.bytes ?: 0L) > 0L) "Continuar download" else "Baixar · ${formatBytes(spec.sizeBytes)}",
+                            if ((download?.bytes ?: 0L) > 0L) "Continuar" else "Baixar",
                         )
                     }
                 }
@@ -357,37 +331,22 @@ private fun ModelCard(
 }
 
 @Composable
-private fun UpdatesCard(
-    updates: List<Pair<ModelSpec, ModelSpec>>,
-    downloads: Map<String, DownloadState>,
-    onUpdate: (ModelSpec) -> Unit,
-) {
+private fun UpdatesCard(updates: List<Pair<ModelSpec, ModelSpec>>, downloads: Map<String, DownloadState>, onUpdate: (ModelSpec) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(scheme.tertiary.copy(alpha = 0.10f))
-            .padding(18.dp),
-    ) {
-        Text("Atualizações de modelos", style = MaterialTheme.typography.titleMedium)
-        Gap(4)
-        Text(
-            "Versões mais novas dos seus modelos estão disponíveis. Elas são conferidas por SHA-256 antes de serem usadas.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant,
-        )
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(scheme.primaryContainer).padding(22.dp)) {
+        Text("Troque por modelos melhores", style = MaterialTheme.typography.headlineSmall)
         updates.forEach { (old, newer) ->
-            Gap(12)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(newer.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                    Text("substitui ${old.name} · ${formatBytes(newer.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-                val running = downloads[newer.id]?.running == true
-                FilledTonalButton(onClick = { onUpdate(newer) }, enabled = !running, shape = RoundedCornerShape(12.dp)) {
-                    Text(if (running) "Baixando…" else "Atualizar")
-                }
+            Gap(16)
+            Text(newer.name, style = MaterialTheme.typography.titleMedium)
+            Text("No lugar do ${old.name}. ${newer.description}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            Gap(8)
+            val state = downloads[newer.id]
+            if (state?.running == true) {
+                LinearProgressIndicator(progress = { state.fraction }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape))
+                Gap(6)
+                Text(if (state.phase == DownloadState.Phase.VERIFYING) "Conferindo o arquivo…" else "${formatBytes(state.bytes)} de ${formatBytes(state.total)}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            } else {
+                Button(onClick = { onUpdate(newer) }) { Text("Baixar ${formatBytes(newer.sizeBytes + (newer.companion?.sizeBytes ?: 0))}") }
             }
         }
     }
@@ -396,47 +355,9 @@ private fun UpdatesCard(
 @Composable
 private fun OemDownloadTip() {
     val context = LocalContext.current
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(scheme.surfaceContainer)
-            .padding(16.dp),
-    ) {
-        Text("Dica para ${OemTips.brandName}", style = MaterialTheme.typography.titleSmall)
-        Gap(4)
-        Text(
-            "Este celular costuma pausar downloads em segundo plano. Mantenha esta tela aberta até terminar " +
-                "ou permita que o app rode em segundo plano nas configurações de bateria.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant,
-        )
-        TextButton(onClick = { OemTips.openBatterySettings(context) }) { Text("Abrir configurações de bateria") }
-    }
-}
-
-@Composable
-private fun BenchmarkLink(onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(scheme.primaryContainer.copy(alpha = 0.6f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Outlined.Speed, null, tint = scheme.primary, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Na dúvida? Faça o teste de velocidade", style = MaterialTheme.typography.titleSmall, color = scheme.onPrimaryContainer)
-            Text(
-                "Mede os modelos neste celular e mostra o tempo de cada combinação.",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
-            )
-        }
-    }
+    ActionCard(
+        "Mantenha esta tela aberta",
+        "Os celulares ${OemTips.brandName} costumam pausar downloads em segundo plano. Se preferir sair, libere o app nas configurações de bateria.",
+        "Configurações de bateria",
+    ) { OemTips.openBatterySettings(context) }
 }

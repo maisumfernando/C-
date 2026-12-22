@@ -50,6 +50,8 @@ proxima();
 /* Mostra o ditado sozinho na primeira vez que a pessoa vê o celular */
 if(!calmo)new IntersectionObserver((e,o)=>{if(e[0].isIntersecting){o.disconnect();setTimeout(()=>{if(!texto&&!sessao)dita()},1400)}},{threshold:.7}).observe($('.celular'));
 
+addEventListener('scroll',()=>$('header').classList.toggle('rolou',scrollY>8),{passive:true});
+
 $('#copiar').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText('fjgs@outlook.com');b.textContent='Chave copiada'}catch(x){getSelection().selectAllChildren($('#chave'));b.textContent='Chave selecionada'}setTimeout(()=>b.textContent='Copiar a chave',2600)};
 
 /* Crema: o mesmo fundo do FG Launcher, em WebGL e a um terço da resolução */

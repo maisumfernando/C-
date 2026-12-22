@@ -166,6 +166,9 @@ Organizações aceitas: ggerganov, ggml-org, unsloth, Qwen, google, openai (`Mod
   reprova qualquer par de cores abaixo do WCAG (texto 4,5:1, ícones 3:1).
 - As bordas do teclado (barra de navegação, furo da câmera) vêm de `TecladoIme.readEdges`, não do `WindowInsets` do Compose:
   ele segura as bordas enquanto a janela entra, e o teclado abria por baixo da barra e pulava na primeira letra.
+- A posição do cursor que vem no `EditorInfo` só vale em `onStartInput`. Em `onStartInputView` o Android pode repetir a de quando o
+  campo ganhou o foco (`KeyboardController.onFieldFocused`).
+- A revisão é preparada (instruções lidas e salvas) logo depois do download e ao trocar de estilo (`EngineManager.prepareRevision`).
 - Ferramentas de IA nunca alteram o texto direto: o resultado vai para `ToolResult`/painel de prévia
   (substituir, inserir abaixo, copiar, descartar). Ferramentas de resposta usam só a mensagem que o
   usuário copiou (`clipboard.recent()`), nunca leem outros apps.

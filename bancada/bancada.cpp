@@ -222,9 +222,10 @@ static int run_llm(int argc, char ** argv) {
         auto f = split(line, '\t');
         f.resize(4);
         const auto prefix = prompts.prefix(f[1]);
+        t0 = Clock::now();
+        const int how = m->warmup(prefix, ++ticket);
         if (!warmed.count(f[1])) {
-            t0 = Clock::now();
-            warmed[f[1]] = m->warmup(prefix, ++ticket);
+            warmed[f[1]] = how;
             printf("instruções %s: %.0f ms (%s)\n", f[1].c_str(), ms(t0), warmed[f[1]] == 3 ? "do disco" : warmed[f[1]] == 1 ? "calculadas" : "?");
         }
         auto conv = prefix;

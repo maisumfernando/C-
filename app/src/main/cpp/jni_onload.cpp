@@ -3,18 +3,16 @@
 #include "jni_common.h"
 
 #include "ggml-backend.h"
+#include "cpu.h"
 #include "llama.h"
+#include "parakeet.h"
 #include "whisper.h"
 
 #include <mutex>
-#include <sstream>
+#include <thread>
 #include <vector>
 
 namespace teclado {
-
-static JavaVM * g_vm = nullptr;
-
-JavaVM * java_vm() { return g_vm; }
 
 std::string to_utf8(JNIEnv * env, jstring str) {
     if (str == nullptr) {
@@ -99,28 +97,10 @@ jstring to_jstring(JNIEnv * env, const std::string & s) {
     return env->NewString(out.data(), static_cast<jsize>(out.size()));
 }
 
-size_t incomplete_utf8_tail(const std::string & s) {
-    // Look back at most 3 bytes for a lead byte whose sequence is not complete.
-    const size_t n = s.size();
-    for (size_t back = 1; back <= 3 && back <= n; ++back) {
-        const auto c = static_cast<unsigned char>(s[n - back]);
-        if ((c & 0xC0) == 0x80) {
-            continue; // continuation byte, keep looking for the lead byte
-        }
-        size_t need = 0;
-        if ((c & 0xE0) == 0xC0) need = 2;
-        else if ((c & 0xF0) == 0xE0) need = 3;
-        else if ((c & 0xF8) == 0xF0) need = 4;
-        else return 0; // ASCII or invalid: nothing pending
-        return back < need ? back : 0;
-    }
-    return 0;
-}
-
 static void android_log_cb(ggml_log_level level, const char * text, void * /*user*/) {
     switch (level) {
-        case GGML_LOG_LEVEL_ERROR: __android_log_write(ANDROID_LOG_ERROR, ESC_TAG, text); break;
-        case GGML_LOG_LEVEL_WARN:  __android_log_write(ANDROID_LOG_WARN,  ESC_TAG, text); break;
+        case GGML_LOG_LEVEL_ERROR: __android_log_write(ANDROID_LOG_ERROR, TEC_TAG, text); break;
+        case GGML_LOG_LEVEL_WARN:  __android_log_write(ANDROID_LOG_WARN,  TEC_TAG, text); break;
         default: break; // info/debug output is extremely chatty during streaming; keep logcat clean
     }
 }
@@ -129,8 +109,7 @@ static void android_log_cb(ggml_log_level level, const char * text, void * /*use
 
 using namespace teclado;
 
-extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM * vm, void * /*reserved*/) {
-    g_vm = vm;
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM * /*vm*/, void * /*reserved*/) {
     return JNI_VERSION_1_6;
 }
 
@@ -142,6 +121,7 @@ Java_com_fernandogodinho_teclado_engine_NativeBridge_nativeInit(JNIEnv * env, jo
     std::call_once(g_init_once, [&]() {
         llama_log_set(android_log_cb, nullptr);
         whisper_log_set(android_log_cb, nullptr);
+        parakeet_log_set(android_log_cb, nullptr);
         // Loads the CPU backend variant that best matches this phone's CPU features.
         ggml_backend_load_all_from_path(lib_dir.c_str());
         llama_backend_init();
@@ -149,14 +129,12 @@ Java_com_fernandogodinho_teclado_engine_NativeBridge_nativeInit(JNIEnv * env, jo
     });
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_fernandogodinho_teclado_engine_NativeBridge_systemInfo(JNIEnv * env, jobject /*thiz*/) {
-    std::ostringstream ss;
-    ss << "whisper.cpp " << whisper_version() << "\n";
-    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
-        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
-        ss << "device: " << ggml_backend_dev_name(dev) << " - " << ggml_backend_dev_description(dev) << "\n";
-    }
-    ss << llama_print_system_info();
-    return to_jstring(env, ss.str());
+/** {fast physical cores, physical cores, logical CPUs}. */
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_fernandogodinho_teclado_engine_NativeBridge_cpuPlan(JNIEnv * env, jobject /*thiz*/) {
+    const auto & p = cpu_plan();
+    const jint v[3] = {p.fast, (jint) p.cores.size(), (jint) std::thread::hardware_concurrency()};
+    jintArray out = env->NewIntArray(3);
+    env->SetIntArrayRegion(out, 0, 3, v);
+    return out;
 }

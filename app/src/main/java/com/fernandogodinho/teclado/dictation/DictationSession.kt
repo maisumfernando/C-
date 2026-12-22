@@ -1,32 +1,35 @@
 package com.fernandogodinho.teclado.dictation
 
-import android.annotation.SuppressLint
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import com.fernandogodinho.teclado.TecladoApp
 import com.fernandogodinho.teclado.core.DictationLanguage
 import com.fernandogodinho.teclado.core.PolishStyle
-import com.fernandogodinho.teclado.engine.PolishResult
+import com.fernandogodinho.teclado.engine.Quick
 import com.fernandogodinho.teclado.engine.SpeechEngine
 import com.fernandogodinho.teclado.engine.SpokenText
 import com.fernandogodinho.teclado.engine.TextPolisher
 import com.fernandogodinho.teclado.engine.TranscriptCleaner
+import com.fernandogodinho.teclado.engine.VadEngine
+import com.fernandogodinho.teclado.engine.VocabularyMatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sqrt
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class DictationPhase { STARTING, LISTENING, FINISHING, POLISHING, DONE, ERROR, CANCELLED }
 
@@ -48,12 +51,16 @@ enum class DictationMode {
 
 data class DictationUiState(
     val phase: DictationPhase = DictationPhase.STARTING,
-    /** Raw (cleaned) transcript of everything transcribed so far. */
+    /** Raw (cleaned) transcript of everything transcribed so far, including the phrase in progress. */
     val transcript: String = "",
+    /** How much of [transcript] is final; the rest may still change while the user speaks. */
+    val settled: Int = 0,
     /** True while a stretch of audio is being transcribed. */
     val transcribing: Boolean = false,
-    /** Polished text, streamed while the language model writes it. */
+    /** Revised text. While the user is speaking it covers the beginning of the transcript. */
     val polished: String = "",
+    /** While speaking: how many characters of [transcript] are already covered by [polished]. */
+    val polishedUpTo: Int = 0,
     val usedModel: Boolean = false,
     val speaking: Boolean = false,
     val elapsedMs: Long = 0,
@@ -61,6 +68,8 @@ data class DictationUiState(
     val error: String? = null,
     val modelLoading: Boolean = false,
     val mode: DictationMode = DictationMode.TEXT,
+    /** From the moment the user stopped talking to the finished text. */
+    val waitMs: Long = 0,
 ) {
     val finalText: String get() = polished.ifBlank { transcript }
 }
@@ -68,10 +77,11 @@ data class DictationUiState(
 /**
  * One dictation from microphone to finished text.
  *
- * While the user speaks, a streaming VAD finds natural pauses; each stretch of speech is
- * transcribed in the background immediately, so when the user stops only the last few seconds
- * remain. The full transcript is then rewritten by the local language model.
+ * Everything that can be done while the user is still talking is done while the user is still
+ * talking: phrases are transcribed as they are said, and stretches that are already complete are
+ * revised in the background. When the user stops, only the last few words remain.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DictationSession(
     private val app: TecladoApp,
     private val scope: CoroutineScope,
@@ -90,44 +100,53 @@ class DictationSession(
 
     private val engines = app.engines
     private val settings = app.settings.current
+    private val audio = AudioBuffer()
+    private val matcher = VocabularyMatcher(if (mode == DictationMode.SECRET) emptyList() else vocabulary)
 
-    private var pcm = FloatArray(SAMPLE_RATE * 60)
-    @Volatile private var pcmSize = 0
-    private val pcmLock = Any()
-
-    private val segments = Channel<IntRange>(Channel.UNLIMITED)
     @Volatile private var recording = false
     @Volatile private var cancelled = false
-    private var audioThread: Thread? = null
-    private var transcriberJob: Job? = null
-    private var pipelineJob: Job? = null
-    private var polishJob: Job? = null
+    @Volatile private var stoppedAt = 0L
     @Volatile private var skipPolishRequested = false
-    private val transcript = StringBuilder()
+    private var job: Job? = null
+    private var reviseJob: Job? = null
 
-    // Segmenter state (audio thread only)
-    private var segmentStart = 0
-    private var speechSamplesInSegment = 0
-    private var silenceSamples = 0
-    private var lastSpeechEnd = 0
-    private var speaking = false
-    private val recentProbs = ArrayDeque<Float>()
+    private val segments = Channel<Segment>(Channel.UNLIMITED)
+    private lateinit var segmenter: Segmenter
 
-    private val polishes: Boolean get() = mode == DictationMode.TEXT && style != PolishStyle.OFF
+    /** Finished pieces of the transcript, in order. Written only by the transcriber. */
+    private class Piece(val text: String, val pauseMs: Int)
+    private val pieces = ArrayList<Piece>()
+
+    private class Revised(val pieces: Int, val text: String, val usedModel: Boolean)
+
+    private val revises: Boolean get() = mode == DictationMode.TEXT && style != PolishStyle.OFF
 
     fun start() {
-        val polish = polishes && engines.polishingAvailable()
-        engines.prewarm(withText = polish)
-        _state.update { it.copy(phase = DictationPhase.STARTING, modelLoading = !engines.status.value.speechReady) }
-
-        transcriberJob = scope.launch(Dispatchers.Default) { runTranscriber() }
+        val revise = revises && engines.polishingAvailable()
+        engines.prewarm(style.takeIf { revise })
+        engines.beginWork()
+        _state.update { it.copy(modelLoading = !engines.status.value.speechReady) }
         recording = true
-        audioThread = Thread({ recordLoop() }, "teclado-audio").also { it.start() }
+        Thread({ recordLoop() }, "teclado-audio").start()
+        job = scope.launch(Dispatchers.Default) {
+            try {
+                run(revise)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(TAG, "dictation failed", t)
+                fail("Não foi possível concluir o ditado")
+            } finally {
+                audio.wipe()
+                engines.endWork()
+            }
+        }
     }
 
     /** Stops listening and produces the final text. */
     fun finish() {
         if (!recording) return
+        stoppedAt = SystemClock.elapsedRealtime()
         recording = false
     }
 
@@ -141,243 +160,196 @@ class DictationSession(
     /** Stops the AI revision and uses the cleaned-up transcript instead. */
     fun skipPolish() {
         skipPolishRequested = true
-        polishJob?.cancel()
+        reviseJob?.cancel()
     }
 
     fun cancel() {
         cancelled = true
-        polishJob?.cancel()
         recording = false
         segments.close()
-        transcriberJob?.cancel()
-        pipelineJob?.cancel()
-        wipeAudio()
+        job?.cancel()
+        audio.wipe()
         _state.update { it.copy(phase = DictationPhase.CANCELLED) }
     }
 
     // ---------------------------------------------------------------------------------------
-    // Audio capture + segmentation
+    // Audio capture (own thread, never blocked by the models)
     // ---------------------------------------------------------------------------------------
 
-    @SuppressLint("MissingPermission")
     private fun recordLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-        val record = createRecorder()
-        if (record == null) {
-            fail("Não foi possível acessar o microfone")
-            return
-        }
-        val vad = runCatching { engines.vad() }.getOrNull()
-        vad?.reset()
-        val frame = FloatArray(FRAME)
-        val shorts = ShortArray(FRAME)
-        val isFloat = record.audioFormat == AudioFormat.ENCODING_PCM_FLOAT
-        val started = SystemClock.elapsedRealtime()
-        var lastUiUpdate = 0L
-        try {
-            record.startRecording()
-            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                fail("O microfone está sendo usado por outro aplicativo")
-                return
+        val recorder = Recorder.open() ?: return fail("Não foi possível acessar o microfone")
+        // The microphone opens first: the first word must not be lost while things load.
+        val live = engines.selectedSpeechModel()?.let { it.family == com.fernandogodinho.teclado.models.SpeechFamily.PARAKEET } ?: false
+        segmenter = Segmenter(live = live, cutOnPauses = settings.pauseToTranscribe) { segments.trySend(it) }
+        val detector = scope.async(Dispatchers.IO) { runCatching { engines.vad()?.also { it.reset() } }.getOrNull() }
+        var vad: VadEngine? = null
+        var analysed = 0
+        val frame = FloatArray(Recorder.FRAME)
+        val window = FloatArray(Recorder.FRAME)
+
+        fun analyse() {
+            while (audio.read(analysed, window)) {
+                val prob = vad?.process(window, window.size)?.firstOrNull() ?: if (Recorder.rms(window) > 0.01f) 0.9f else 0.1f
+                analysed += window.size
+                segmenter.push(prob, analysed)
             }
+        }
+
+        val started = SystemClock.elapsedRealtime()
+        var lastUi = 0L
+        try {
+            if (!recorder.start()) return fail("O microfone está sendo usado por outro aplicativo")
             _state.update { it.copy(phase = DictationPhase.LISTENING) }
             while (recording && !cancelled) {
-                var filled = 0
-                while (filled < FRAME && recording) {
-                    val n = if (isFloat) {
-                        record.read(frame, filled, FRAME - filled, AudioRecord.READ_BLOCKING)
-                    } else {
-                        val r = record.read(shorts, filled, FRAME - filled)
-                        for (i in 0 until max(r, 0)) frame[filled + i] = shorts[filled + i] / 32768f
-                        r
-                    }
-                    if (n < 0) {
-                        fail("Erro ao ler o microfone ($n)")
-                        return
-                    }
-                    filled += n
-                }
-                if (filled < FRAME) break
-                append(frame)
-                updateLevel(frame)
-
-                val prob = vad?.process(frame, FRAME)?.firstOrNull() ?: energyProbability(frame)
-                segment(prob)
-
+                if (!recorder.read(frame) { recording && !cancelled }) break
+                audio.append(frame)
+                pushLevel(Recorder.level(frame))
                 val elapsed = SystemClock.elapsedRealtime() - started
-                if (elapsed - lastUiUpdate >= 100 || speaking != _state.value.speaking) {
-                    lastUiUpdate = elapsed
-                    _state.update { it.copy(elapsedMs = elapsed, speaking = speaking) }
+                if (detector.isCompleted || elapsed > 3000) {
+                    if (vad == null && detector.isCompleted) vad = detector.getCompleted()
+                    analyse()
                 }
-                if (pcmSize >= MAX_SAMPLES) break
+                if (elapsed - lastUi >= 200 || segmenter.speaking != _state.value.speaking) {
+                    lastUi = elapsed
+                    _state.update { it.copy(elapsedMs = elapsed, speaking = segmenter.speaking) }
+                }
+                if (audio.size >= AudioBuffer.MAX) break
             }
         } catch (t: Throwable) {
             Log.e(TAG, "recording failed", t)
-            fail("Falha na gravação")
-            return
+            return fail("Falha na gravação")
         } finally {
-            runCatching { record.stop() }
-            record.release()
+            recorder.close()
         }
+        recording = false
         if (cancelled) return
-
-        // Flush the remaining audio as the final segment.
-        val end = pcmSize
-        if (end > segmentStart && (speechSamplesInSegment >= MIN_SPEECH_SAMPLES || vad == null)) {
-            segments.trySend(segmentStart until end)
-        }
+        if (stoppedAt == 0L) stoppedAt = SystemClock.elapsedRealtime()
+        if (vad == null) vad = kotlinx.coroutines.runBlocking { withTimeoutOrNull(1500) { detector.await() } }
+        analyse()
+        segmenter.finish(audio.size)
         segments.close()
-        pipelineJob = scope.launch(Dispatchers.Default) { finishPipeline() }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun createRecorder(): AudioRecord? {
-        val sources = listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
-        for (source in sources) {
-            for (encoding in listOf(AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_16BIT)) {
-                val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, encoding)
-                if (minBuf <= 0) continue
-                val record = runCatching {
-                    AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, encoding, max(minBuf, FRAME * 16))
-                }.getOrNull() ?: continue
-                if (record.state == AudioRecord.STATE_INITIALIZED) return record
-                record.release()
-            }
-        }
-        return null
-    }
-
-    private fun append(frame: FloatArray) {
-        synchronized(pcmLock) {
-            if (pcmSize + frame.size > pcm.size) {
-                pcm = pcm.copyOf(min(MAX_SAMPLES + FRAME, pcm.size * 2))
-            }
-            System.arraycopy(frame, 0, pcm, pcmSize, frame.size)
-            pcmSize += frame.size
-        }
-    }
-
-    private fun updateLevel(frame: FloatArray) {
-        var sum = 0.0
-        for (s in frame) sum += s * s
-        val rms = sqrt(sum / frame.size).toFloat()
-        // Perceptual mapping: ~-60 dBFS → 0, ~-12 dBFS → 1
-        val db = 20 * kotlin.math.log10(rms.coerceAtLeast(1e-6f))
-        val level = ((db + 60f) / 48f).coerceIn(0f, 1f)
+    private fun pushLevel(level: Float) {
         val history = _levels.value
-        val next = FloatArray(history.size)
-        System.arraycopy(history, 1, next, 0, history.size - 1)
+        val next = history.copyOfRange(1, history.size + 1)
         next[next.size - 1] = level
         _levels.value = next
     }
 
-    private fun energyProbability(frame: FloatArray): Float {
-        var sum = 0.0
-        for (s in frame) sum += s * s
-        val rms = sqrt(sum / frame.size)
-        return if (rms > 0.01) 0.9f else 0.1f
-    }
-
-    /** Decides where to cut the audio so each piece can be transcribed while the user keeps talking. */
-    private fun segment(prob: Float) {
-        val pos = pcmSize
-        speaking = if (speaking) prob > VAD_OFF else prob > VAD_ON
-        if (speaking) {
-            speechSamplesInSegment += FRAME
-            silenceSamples = 0
-            lastSpeechEnd = pos
-        } else {
-            silenceSamples += FRAME
-        }
-        recentProbs.addLast(prob)
-        if (recentProbs.size > FORCE_LOOKBACK_FRAMES) recentProbs.removeFirst()
-
-        val length = pos - segmentStart
-        val pauseCut = settings.pauseToTranscribe &&
-            silenceSamples >= PAUSE_SAMPLES &&
-            speechSamplesInSegment >= MIN_SPEECH_SAMPLES &&
-            length >= MIN_SEGMENT_SAMPLES
-        if (pauseCut) {
-            val cut = min(pos, lastSpeechEnd + PAD_SAMPLES)
-            emit(cut)
-            return
-        }
-        if (!settings.pauseToTranscribe) return
-
-        if (length >= MAX_SEGMENT_SAMPLES) {
-            // Cut at the quietest moment of the last few seconds to avoid splitting a word.
-            var minIdx = recentProbs.size - 1
-            for (i in recentProbs.indices) if (recentProbs[i] < recentProbs[minIdx]) minIdx = i
-            val cut = pos - (recentProbs.size - 1 - minIdx) * FRAME
-            emit(max(cut, segmentStart + MIN_SEGMENT_SAMPLES))
-        } else if (!speaking && speechSamplesInSegment == 0 && length >= SILENCE_SKIP_SAMPLES) {
-            // Long silence without speech: skip it so it is never transcribed.
-            segmentStart = pos - PAD_SAMPLES
-        }
-    }
-
-    private fun emit(cut: Int) {
-        if (speechSamplesInSegment >= MIN_SPEECH_SAMPLES) {
-            segments.trySend(segmentStart until cut)
-        }
-        segmentStart = cut
-        speechSamplesInSegment = 0
-        recentProbs.clear()
-    }
-
     // ---------------------------------------------------------------------------------------
-    // Transcription + polishing
+    // Transcription
     // ---------------------------------------------------------------------------------------
 
-    private suspend fun runTranscriber() {
-        val engine: SpeechEngine? = engines.speech()
+    private suspend fun run(revise: Boolean) {
+        val engine = engines.speech()
         _state.update { it.copy(modelLoading = false) }
-        if (engine == null) {
-            fail(engines.status.value.lastError ?: "Nenhum modelo de voz instalado")
-            return
+        if (engine == null) return fail(engines.status.value.lastError ?: "Nenhum modelo de voz instalado")
+
+        var revised: Revised? = null
+        coroutineScope {
+            val background = if (revise && settings.reviseWhileSpeaking) launch { reviseWhileSpeaking { revised = it } } else null
+            reviseJob = background
+            transcribeAll(engine)
+            _state.update { if (it.phase == DictationPhase.LISTENING || it.phase == DictationPhase.STARTING) it.copy(phase = DictationPhase.FINISHING) else it }
+            // A stretch being revised is part of the answer: it goes on, now shown on screen.
+            background?.join()
         }
-        for (range in segments) {
-            if (cancelled) return
-            _state.update { it.copy(transcribing = true) }
-            val copy: FloatArray
-            synchronized(pcmLock) {
-                val from = range.first.coerceIn(0, pcmSize)
-                val to = (range.last + 1).coerceIn(from, pcmSize)
-                copy = pcm.copyOfRange(from, to)
+        audio.wipe()
+        if (cancelled || _state.value.phase == DictationPhase.ERROR) return
+        finishText(revise, revised)
+    }
+
+    private suspend fun transcribeAll(engine: SpeechEngine) = coroutineScope {
+        var draftEnd = -1 // where the audio of the last draft ended
+        var draftText = ""
+        var draftFrom = -1
+        var draftJob: Job? = null
+        var lastDraftAt = 0L
+        var draftCost = 300L
+
+        while (true) {
+            // Drafts only make sense while the user is talking and nothing else is waiting.
+            val received = select {
+                segments.onReceiveCatching { it }
+                onTimeout(DRAFT_TICK_MS) { null }
             }
-            if (copy.isEmpty()) continue
-            val result = runCatching {
-                engine.transcribe(
-                    samples = copy,
-                    offset = 0,
-                    length = copy.size,
-                    language = language.code,
-                    prompt = whisperPrompt(),
-                    threads = engines.threads,
-                    fast = settings.fastTranscription,
-                )
-            }.getOrNull()
-            engines.touch()
-            val text = result?.text?.let { TranscriptCleaner.cleanSegment(it) }.orEmpty()
-            if (text.isNotBlank()) {
-                if (transcript.isNotEmpty()) transcript.append(' ')
-                transcript.append(text)
+            if (received == null) {
+                if (!engine.live || draftJob?.isActive == true || !recording || !::segmenter.isInitialized) continue
+                val from = segmenter.start
+                val speechEnd = segmenter.lastSpeechEnd
+                val end = audio.size
+                val grew = speechEnd - maxOf(if (draftFrom == from) draftEnd else from, from)
+                val now = SystemClock.elapsedRealtime()
+                // Redo the phrase every so often, and as soon as the user pauses: if they stop
+                // there, the text is already done.
+                val paused = segmenter.silence in (Recorder.RATE / 5)..Recorder.RATE * 2
+                val due = grew > Recorder.RATE / 2 && now - lastDraftAt > maxOf(450L, draftCost * 2) || paused && grew > 0
+                if (segmenter.speechSamples < Segmenter.MIN_SPEECH || !due) continue
+                lastDraftAt = now
+                draftJob = launch {
+                    val text = transcribe(engine, from, end, "", urgent = true) ?: return@launch
+                    draftCost = SystemClock.elapsedRealtime() - now
+                    draftFrom = from
+                    draftEnd = end
+                    draftText = text
+                    if (recording && segmenter.start == from) publish(draft = text)
+                }
+                continue
             }
-            _state.update {
-                it.copy(
-                    transcript = transcript.toString(),
-                    transcribing = false,
-                    language = result?.language?.ifBlank { it.language } ?: it.language,
-                )
+            val segment = received.getOrNull() ?: break
+            // The draft already covers every word of this segment: reuse it.
+            if (draftJob?.isActive == true) {
+                if (recording) draftJob?.join() else withTimeoutOrNull(draftCost) { draftJob?.join() }
             }
+            draftJob?.cancelAndJoin()
+            val text = if (draftFrom == segment.from && draftEnd >= segment.to - Recorder.RATE * 3 / 10) {
+                draftText
+            } else {
+                _state.update { it.copy(transcribing = true) }
+                // One retry: the model may have been unloaded by the system in the meantime.
+                transcribe(engine, segment.from, segment.to, whisperPrompt(engine))
+                    ?: engines.speech()?.let { transcribe(it, segment.from, segment.to, whisperPrompt(it)) }.orEmpty()
+            }
+            if (text.isNotBlank()) synchronized(pieces) { pieces += Piece(text, segment.pauseMs) }
+            publish(draft = "")
         }
+    }
+
+    private suspend fun transcribe(engine: SpeechEngine, from: Int, to: Int, prompt: String, urgent: Boolean = true): String? {
+        val samples = audio.copy(from, to)
+        if (samples.isEmpty()) return ""
+        val result = engine.transcribe(samples, 0, samples.size, language.code, prompt, settings.fastTranscription, urgent)
+        samples.fill(0f)
+        result ?: return null
+        if (result.language.isNotBlank()) _state.update { it.copy(language = result.language) }
+        val clean = TranscriptCleaner.cleanSegment(result.text)
+        return if (mode == DictationMode.SECRET) clean else matcher.apply(clean)
+    }
+
+    private fun joined(list: List<Piece>): String {
+        var text = ""
+        var pause = 0
+        for (p in list) {
+            text = Quick.join(text, p.text, pause)
+            pause = p.pauseMs
+        }
+        return text
+    }
+
+    private fun publish(draft: String) {
+        val (settled, pause) = synchronized(pieces) { joined(pieces) to (pieces.lastOrNull()?.pauseMs ?: 0) }
+        val full = if (draft.isBlank()) settled else Quick.join(settled, draft, pause)
+        _state.update { it.copy(transcript = full, settled = settled.length.coerceAtMost(full.length), transcribing = false) }
     }
 
     /**
      * Whisper conditions on the prompt as if it were the preceding text: the user's vocabulary
      * teaches spelling and the tail of the transcript keeps sentences flowing across segments.
      */
-    private fun whisperPrompt(): String {
+    private fun whisperPrompt(engine: SpeechEngine): String {
+        if (engine.live) return "" // Parakeet takes no prompt
         when (mode) {
             // Bias Whisper towards writing digits rather than words.
             DictationMode.CODE, DictationMode.CODE_ALNUM -> return "Código: 4 8 2 9 1 3. 7 0 5 5 1 2."
@@ -386,104 +358,104 @@ class DictationSession(
             DictationMode.SECRET -> return ""
             else -> Unit
         }
-        val vocab = vocabulary.take(30).joinToString(", ")
-        val tail = transcript.takeLast(180).let { t -> t.substring(t.indexOf(' ').coerceAtLeast(0)).trim() }
-        val seed = when (language) {
-            DictationLanguage.PT, DictationLanguage.AUTO -> "Olá, tudo bem? Esta é uma transcrição em português, com pontuação."
-            else -> ""
-        }
-        return buildString {
-            if (vocab.isNotEmpty()) append(vocab).append(". ")
-            append(tail.ifEmpty { seed })
-        }.trim()
+        val tail = synchronized(pieces) { joined(pieces) }.takeLast(180).let { t -> t.substring(t.indexOf(' ').coerceAtLeast(0)).trim() }
+        val seed = if (language == DictationLanguage.PT || language == DictationLanguage.AUTO) "Olá, tudo bem? Esta é uma transcrição em português, com pontuação." else ""
+        return listOf(vocabulary.take(30).joinToString(", "), tail.ifEmpty { seed }).filter { it.isNotEmpty() }.joinToString(". ")
     }
 
-    /** Overwrites the recorded audio so it does not linger in memory after use. */
-    private fun wipeAudio() {
-        synchronized(pcmLock) {
-            pcm.fill(0f)
-            pcmSize = 0
-        }
-    }
+    // ---------------------------------------------------------------------------------------
+    // Revision
+    // ---------------------------------------------------------------------------------------
 
-    private suspend fun finishPipeline() {
-        _state.update { it.copy(phase = DictationPhase.FINISHING) }
-        transcriberJob?.join()
-        wipeAudio()
-        if (cancelled || _state.value.phase == DictationPhase.ERROR) return
-
-        val raw = transcript.toString().trim()
-        if (raw.isEmpty()) {
-            _state.update { it.copy(phase = DictationPhase.DONE, transcript = "", polished = "") }
-            onFinished(_state.value)
-            return
-        }
-
-        if (mode != DictationMode.TEXT) {
-            val text = when (mode) {
-                DictationMode.CODE -> SpokenText.code(raw, allowLetters = false)
-                DictationMode.CODE_ALNUM -> SpokenText.code(raw, allowLetters = true)
-                DictationMode.SECRET -> SpokenText.secret(raw)
-                DictationMode.ADDRESS -> SpokenText.address(raw)
-                else -> TranscriptCleaner.tidy(raw)
-            }
-            _state.update { it.copy(phase = DictationPhase.DONE, polished = text, usedModel = false) }
-            onFinished(_state.value)
-            return
-        }
-
-        val polish = polishes && engines.polishingAvailable()
-        if (!polish) {
-            val text = TranscriptCleaner.basicPolish(raw)
-            _state.update { it.copy(phase = DictationPhase.DONE, polished = text, usedModel = false) }
-            onFinished(_state.value)
-            return
-        }
-
-        _state.update { it.copy(phase = DictationPhase.POLISHING) }
-        var result: PolishResult? = null
-        val job = scope.launch(Dispatchers.Default) {
-            result = try {
-                TextPolisher(engines).polish(raw, style, vocabulary) { partial ->
-                    if (!skipPolishRequested) _state.update { it.copy(polished = partial) }
+    /**
+     * Revises complete stretches while the user is still talking. The most recent piece is always
+     * left for later: the next words may correct it ("na segunda… não, na terça").
+     */
+    private suspend fun reviseWhileSpeaking(onProgress: (Revised) -> Unit) {
+        val polisher = TextPolisher(engines)
+        var done = Revised(0, "", false)
+        while (recording) {
+            kotlinx.coroutines.delay(150)
+            val ready = synchronized(pieces) { pieces.subList(done.pieces, (pieces.size - 1).coerceAtLeast(done.pieces)).toList() }
+            val text = joined(ready)
+            if (Quick.words(text).size < BACKGROUND_WORDS || !text.trimEnd().last().let { it in ".!?…" }) continue
+            val before = done.text
+            val r = polisher.polishPiece(text, style, vocabulary) { partial ->
+                if (!recording && !skipPolishRequested) {
+                    _state.update { if (it.phase.ordinal < DictationPhase.DONE.ordinal) it.copy(phase = DictationPhase.POLISHING, polished = glue(before, partial)) else it }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                null
-            } catch (e: Throwable) {
-                Log.w(TAG, "polish failed", e)
-                null
             }
+            done = Revised(done.pieces + ready.size, glue(done.text, r.text), done.usedModel || r.usedModel)
+            onProgress(done)
+            val covered = synchronized(pieces) { joined(pieces.take(done.pieces)).length }
+            _state.update { if (it.phase == DictationPhase.LISTENING) it.copy(polished = done.text, polishedUpTo = covered) else it }
         }
-        polishJob = job
-        job.join()
-        engines.touch()
+    }
+
+    /** Joins two revised stretches, starting a new paragraph when the current one is already long. */
+    private fun glue(before: String, after: String): String {
+        if (before.isBlank()) return after
+        val paragraph = before.substringAfterLast("\n\n")
+        return before + (if (Quick.words(paragraph).size >= PARAGRAPH_WORDS) "\n\n" else " ") + after
+    }
+
+    private suspend fun finishText(revise: Boolean, early: Revised?) {
+        val raw = synchronized(pieces) { joined(pieces) }.trim()
+        _state.update { it.copy(transcript = raw, settled = raw.length) }
+        if (raw.isEmpty()) return done("", usedModel = false)
+        if (mode != DictationMode.TEXT) {
+            return done(
+                when (mode) {
+                    DictationMode.CODE -> SpokenText.code(raw, allowLetters = false)
+                    DictationMode.CODE_ALNUM -> SpokenText.code(raw, allowLetters = true)
+                    DictationMode.SECRET -> SpokenText.secret(raw)
+                    DictationMode.ADDRESS -> SpokenText.address(raw)
+                    else -> TranscriptCleaner.tidy(raw)
+                },
+                usedModel = false,
+            )
+        }
+        val before = early?.text.orEmpty()
+        val rest = synchronized(pieces) { joined(pieces.drop(early?.pieces ?: 0)) }.trim()
+        if (!revise || skipPolishRequested) return done(TranscriptCleaner.basicPolish(raw), usedModel = false)
+        if (rest.isEmpty()) return done(before, early?.usedModel == true)
+        if (before.isEmpty() && Quick.isAlreadyClean(rest, style)) return done(rest, usedModel = false)
+
+        _state.update { it.copy(phase = DictationPhase.POLISHING, polished = before) }
+        var text: String? = null
+        var usedModel = false
+        coroutineScope {
+            reviseJob = launch {
+                val r = TextPolisher(engines).polish(rest, style, vocabulary) { partial ->
+                    if (!skipPolishRequested) _state.update { it.copy(polished = glue(before, partial)) }
+                }
+                text = glue(before, r.text)
+                usedModel = r.usedModel || early?.usedModel == true
+            }
+            reviseJob?.join()
+        }
         if (cancelled) return
-        val polished = result
-        val final = polished?.text?.ifBlank { null } ?: TranscriptCleaner.basicPolish(raw)
-        _state.update { it.copy(phase = DictationPhase.DONE, polished = final, usedModel = polished?.usedModel == true) }
+        done(text?.ifBlank { null } ?: glue(before, TranscriptCleaner.basicPolish(rest)), usedModel)
+    }
+
+    private fun done(text: String, usedModel: Boolean) {
+        val wait = if (stoppedAt > 0) SystemClock.elapsedRealtime() - stoppedAt else 0
+        _state.update { it.copy(phase = DictationPhase.DONE, polished = text, usedModel = usedModel, transcribing = false, waitMs = wait) }
         onFinished(_state.value)
     }
 
     private fun fail(message: String) {
         recording = false
         segments.close()
+        if (cancelled) return
         _state.update { it.copy(phase = DictationPhase.ERROR, error = message, transcribing = false) }
     }
 
     companion object {
         private const val TAG = "DictationSession"
-        const val SAMPLE_RATE = 16_000
-        private const val FRAME = 512
         const val LEVEL_HISTORY = 48
-        private const val VAD_ON = 0.5f
-        private const val VAD_OFF = 0.35f
-        private const val PAUSE_SAMPLES = SAMPLE_RATE * 650 / 1000
-        private const val PAD_SAMPLES = SAMPLE_RATE * 250 / 1000
-        private const val MIN_SPEECH_SAMPLES = SAMPLE_RATE * 300 / 1000
-        private const val MIN_SEGMENT_SAMPLES = SAMPLE_RATE * 3
-        private const val MAX_SEGMENT_SAMPLES = SAMPLE_RATE * 24
-        private const val SILENCE_SKIP_SAMPLES = SAMPLE_RATE * 4
-        private const val FORCE_LOOKBACK_FRAMES = (SAMPLE_RATE * 5) / FRAME
-        private const val MAX_SAMPLES = SAMPLE_RATE * 60 * 10
+        private const val DRAFT_TICK_MS = 80L
+        private const val BACKGROUND_WORDS = 30
+        private const val PARAGRAPH_WORDS = 60
     }
 }

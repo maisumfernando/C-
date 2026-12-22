@@ -3,6 +3,7 @@ package com.fernandogodinho.teclado.core
 import android.app.ActivityManager
 import android.content.Context
 import android.os.StatFs
+import com.fernandogodinho.teclado.engine.NativeBridge
 import java.io.File
 
 /** Hardware facts used to tune inference and recommend models. */
@@ -18,22 +19,22 @@ object DeviceProfile {
     fun freeStorageBytes(dir: File): Long = runCatching { StatFs(dir.absolutePath).availableBytes }.getOrDefault(0L)
 
     /**
-     * Number of threads for inference: the "big" cores only. Little cores slow down
-     * ggml's synchronous thread pool because every thread waits for the slowest one.
+     * One inference thread per fast *physical* core. Little cores hold the others back, and phones
+     * such as the Kirin 9020 report two logical CPUs per core: two threads on the same core are
+     * slower than one. Must be called off the main thread the first time (loads the native library).
      */
-    val inferenceThreads: Int by lazy {
-        val freqs = (0 until Runtime.getRuntime().availableProcessors()).mapNotNull { cpu ->
-            runCatching {
-                File("/sys/devices/system/cpu/cpu$cpu/cpufreq/cpuinfo_max_freq").readText().trim().toLong()
-            }.getOrNull()
-        }
-        val cores = Runtime.getRuntime().availableProcessors()
-        val big = if (freqs.size == cores && freqs.isNotEmpty()) {
-            val max = freqs.max()
-            freqs.count { it >= max * 0.65 }
-        } else {
-            cores / 2
-        }
-        big.coerceIn(2, 6)
+    fun fastCores(context: Context): Int {
+        cached?.let { return it }
+        NativeBridge.ensureInitialized(context)
+        return NativeBridge.cpuPlan()[0].coerceIn(2, 6).also { cached = it }
     }
+
+    /** All physical cores, the upper limit when the speed test looks for the best number of threads. */
+    fun physicalCores(context: Context): Int {
+        NativeBridge.ensureInitialized(context)
+        return NativeBridge.cpuPlan()[1]
+    }
+
+    @Volatile
+    private var cached: Int? = null
 }

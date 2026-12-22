@@ -7,9 +7,10 @@
 #include "chat.h"
 #include "common.h"
 #include "llama.h"
-#include "speculative.h"
+#include "llama-ext.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <sys/stat.h>
@@ -23,6 +24,7 @@ constexpr int kBatch      = 256; // largest prompt batch
 constexpr int kWarmBatch  = 64;  // smaller while warming up, so speech can cut in
 constexpr int kMaxDraft   = 11;  // 1 + 11 tokens: three rows of four for the matrix kernels
 constexpr int kMtpDraft   = 3;
+constexpr float kMtpMin   = 0.55f; // a doubtful guess costs more than it saves
 constexpr int kSnapshotVersion = 3;
 
 uint64_t fnv(uint64_t h, const void * data, size_t n) {
@@ -40,8 +42,8 @@ struct TextModel::Impl {
     llama_model_ptr   draft_model;
     llama_context_ptr ctx;
     llama_context_ptr draft_ctx;
-    common_speculative_ptr    spec;
-    common_params_speculative spec_params;
+    bool               mtp = false;  // the drafter is ready
+    std::vector<float> mtp_state;    // hidden state of the last token accepted by the main model
     common_chat_templates_ptr tmpls;
     ggml_threadpool * pool = nullptr;
     int  n_ctx    = 0;
@@ -54,7 +56,6 @@ struct TextModel::Impl {
     std::vector<uint8_t> snapshot;
 
     ~Impl() {
-        spec.reset();
         if (ctx) llama_detach_threadpool(ctx.get());
         if (draft_ctx) llama_detach_threadpool(draft_ctx.get());
         draft_ctx.reset();
@@ -186,8 +187,46 @@ struct TextModel::Impl {
     }
 
     bool decode(common_batch & batch) {
-        if (llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return false;
-        return !spec || common_speculative_process(spec.get(), batch);
+        return llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0;
+    }
+
+    /** Remembers the main model's hidden state for row [i] of the batch just evaluated. */
+    void keep_state(int i) {
+        if (!mtp) return;
+        const float * h = llama_get_embeddings_nextn_ith(ctx.get(), i);
+        if (h != nullptr) mtp_state.assign(h, h + llama_model_n_embd_out(model.get()));
+    }
+
+    /**
+     * Asks the companion model for the tokens after [last], which will sit at position [pos]. It
+     * shares the main model's memory, so it costs a small fraction of a real step.
+     */
+    void draft_mtp(llama_token last, llama_pos pos, int limit, Tokens & out) {
+        if (!mtp || mtp_state.empty()) return;
+        llama_context * dc = draft_ctx.get();
+        const int n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(draft_model.get()));
+        std::vector<float> state = mtp_state;
+        llama_token tok = last;
+        common_batch batch(dc);
+        for (int i = 0; i < limit; ++i) {
+            batch.clear();
+            const int32_t idx = batch.add(tok, pos, 0, true); // every guess uses the same position
+            batch.set_embd_state(idx, {state.data(), 1, state.size()});
+            if (llama_process(dc, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) break;
+            const float * logits = llama_get_logits_ith(dc, idx);
+            const float * h      = llama_get_embeddings_nextn_ith(dc, idx);
+            if (logits == nullptr || h == nullptr) break;
+            const float * best = std::max_element(logits, logits + n_vocab);
+            float sum = 0;
+            for (int j = 0; j < n_vocab; ++j) {
+                const float d = logits[j] - *best;
+                if (d > -12.0f) sum += std::exp(d);
+            }
+            if (1.0f / sum < kMtpMin) break;
+            tok = (llama_token) (best - logits);
+            out.push_back(tok);
+            state.assign(h, h + state.size());
+        }
     }
 
     /** Evaluates tokens[from, to) without asking for logits. */
@@ -295,20 +334,20 @@ TextModel * TextModel::load(const std::string & model, const std::string & draft
             dp.n_outputs_max_per_seq = 1;
             p.draft_ctx.reset(llama_init_from_model(p.draft_model.get(), dp));
         }
-        if (p.draft_ctx) {
+        // Only companions that read the main model's memory are supported (Gemma 4).
+        if (p.draft_ctx && llama_get_ctx_other(p.draft_ctx.get()) == p.ctx.get() &&
+            llama_model_n_embd_out(p.draft_model.get()) == llama_model_n_embd_out(p.model.get())) {
             if (p.pool) llama_attach_threadpool(p.draft_ctx.get(), p.pool, p.pool);
-            p.spec_params.types         = {COMMON_SPECULATIVE_TYPE_DRAFT_MTP};
-            p.spec_params.draft.n_max   = kMtpDraft;
-            p.spec_params.draft.p_min   = 0.55f; // a doubtful guess costs more than it saves
-            p.spec_params.draft.ctx_tgt = p.ctx.get();
-            p.spec_params.draft.ctx_dft = p.draft_ctx.get();
-            p.spec.reset(common_speculative_init(p.spec_params, 1));
+            llama_set_embeddings_nextn(p.ctx.get(), true, /*masked*/ true);
+            llama_set_embeddings_nextn(p.draft_ctx.get(), true, /*masked*/ true);
+            p.mtp = true;
         } else {
-            LOGW("llm: drafter ignored (could not be loaded)");
+            LOGW("llm: drafter ignored");
+            p.draft_ctx.reset();
             p.draft_model.reset();
         }
     }
-    LOGI("llm: ready (n_ctx=%d, threads=%d, rollback=%d, drafter=%d)", p.n_ctx, threads, p.rollback, (int) !!p.spec);
+    LOGI("llm: ready (n_ctx=%d, threads=%d, rollback=%d, drafter=%d)", p.n_ctx, threads, p.rollback, (int) p.mtp);
     return self.release();
 }
 
@@ -388,8 +427,8 @@ bool TextModel::generate(const std::vector<Message> & messages, const std::strin
         // Tokenized as it appears in the prompt: right after a line break.
         copy.set_source(common_tokenize(vocab, source, false, false), piece_of);
     }
-    const bool mtp = use_drafter && p.spec != nullptr;
-    if (mtp) common_speculative_begin(p.spec.get(), 0, p.cached);
+    const bool mtp = use_drafter && p.mtp;
+    p.mtp_state.clear();
 
     const int64_t t_out = ggml_time_us();
     llama_token   last  = tokens.back();
@@ -411,15 +450,7 @@ bool TextModel::generate(const std::vector<Message> & messages, const std::strin
 
         GateLock gate(false);
         if (draft.empty() && mtp && left > 0) {
-            common_speculative_get_draft_params(p.spec.get(), 0) = {
-                /* .drafting = */ true,
-                /* .n_max    = */ std::min(left, kMtpDraft),
-                /* .pos0     = */ (llama_pos) p.cached.size(),
-                /* .id_last  = */ last,
-                /* .prompt   = */ &p.cached,
-                /* .result   = */ &draft,
-            };
-            common_speculative_draft(p.spec.get());
+            p.draft_mtp(last, (llama_pos) p.cached.size(), std::min(left, kMtpDraft), draft);
         }
 
         const llama_pos pos = (llama_pos) p.cached.size();
@@ -466,7 +497,7 @@ bool TextModel::generate(const std::vector<Message> & messages, const std::strin
         }
         stats_.accepted += (int) accepted;
         if (from_copy) copy.feedback((int) draft.size(), (int) accepted);
-        if (mtp) common_speculative_accept(p.spec.get(), 0, (uint16_t) accepted);
+        if (mtp) p.keep_state((int) accepted);
         // Drop the proposals the model did not agree with.
         if (accepted < draft.size() && !llama_memory_seq_rm(p.mem(), 0, (llama_pos) p.cached.size(), -1)) return fail();
 

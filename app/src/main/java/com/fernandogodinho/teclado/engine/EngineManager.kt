@@ -12,6 +12,7 @@ import com.fernandogodinho.teclado.core.SettingsRepository
 import com.fernandogodinho.teclado.models.ModelCatalog
 import com.fernandogodinho.teclado.models.ModelRepository
 import com.fernandogodinho.teclado.models.ModelSpec
+import com.fernandogodinho.teclado.models.SpeechFamily
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -63,36 +64,60 @@ class EngineManager(
     val status: StateFlow<EngineStatus> = _status.asStateFlow()
 
     private var idleJob: Job? = null
+    private var speechThreads = 0
+    private var textThreads = 0
 
-    val threads: Int get() = DeviceProfile.inferenceThreads
+    /** The fixed instructions of the text model (assets/prompts). */
+    val prompts: Prompts get() = Prompts.get(context)
+
+    /** Inference threads: what the speed test found best on this phone, or one per fast core. */
+    val threads: Int get() = settings.current.tunedThreads.takeIf { it > 0 } ?: DeviceProfile.fastCores(context)
+
+    /** Dictations in progress: nothing is unloaded while one of them needs the models. */
+    private val working = java.util.concurrent.atomic.AtomicInteger(0)
+    fun beginWork() { working.incrementAndGet() }
+    fun endWork() { working.updateAndGet { (it - 1).coerceAtLeast(0) }; touch() }
 
     init {
         // Swap engines when the user picks a different model.
         scope.launch {
-            settings.settings.map { it.speechModelId }.distinctUntilChanged().collect { id ->
+            settings.settings.map { it.speechModelId to it.tunedThreads }.distinctUntilChanged().collect { (id, _) ->
                 speechMutex.withLock {
-                    if (speech != null && speech?.spec?.id != id) releaseSpeechLocked()
+                    val e = speech
+                    if (e != null && (e.spec.id != id || speechThreads != threads)) releaseSpeechLocked()
                 }
             }
         }
         scope.launch {
-            settings.settings.map { it.textModelId }.distinctUntilChanged().collect { id ->
+            settings.settings.map { it.textModelId to it.tunedThreads }.distinctUntilChanged().collect { (id, _) ->
                 textMutex.withLock {
-                    if (text != null && text?.spec?.id != id) releaseTextLocked()
+                    val e = text
+                    if (e != null && (e.spec.id != id || textThreads != threads)) releaseTextLocked()
                 }
             }
         }
         context.registerComponentCallbacks(object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             @Deprecated("Deprecated in Java")
-            override fun onLowMemory() = releaseAll()
+            override fun onLowMemory() = freeMemory(everything = true)
             override fun onTrimMemory(level: Int) {
                 @Suppress("DEPRECATION")
-                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL && level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-                    releaseAll()
+                when {
+                    // The text model is by far the largest and reloads quickly; speech stays ready.
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level == ComponentCallbacks2.TRIM_MEMORY_MODERATE -> freeMemory(everything = false)
+                    level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> freeMemory(everything = true)
                 }
             }
         })
+    }
+
+    private fun freeMemory(everything: Boolean) {
+        // Unloading in the middle of a dictation would lose what the user is saying.
+        if (working.get() > 0) return
+        scope.launch {
+            textMutex.withLock { releaseTextLocked() }
+            if (everything) speechMutex.withLock { releaseSpeechLocked() }
+        }
     }
 
     fun ensureNative() = NativeBridge.ensureInitialized(context)
@@ -119,10 +144,9 @@ class EngineManager(
         releaseSpeechLocked()
         _status.value = _status.value.copy(speechLoading = true, lastError = null)
         val engine = withContext(speechDispatcher) {
-            ensureNative()
-            val handle = NativeBridge.whisperLoad(models.file(spec).absolutePath, true)
-            if (handle == 0L) null else SpeechEngine(handle, spec, speechDispatcher, vadModelPath())
+            openSpeech(spec, threads)
         }
+        speechThreads = threads
         speech = engine
         _status.value = _status.value.copy(
             speechLoading = false,
@@ -165,10 +189,9 @@ class EngineManager(
         releaseTextLocked()
         _status.value = _status.value.copy(textLoading = true, lastError = null)
         val engine = withContext(textDispatcher) {
-            ensureNative()
-            val handle = NativeBridge.llmLoad(models.file(spec).absolutePath, TextEngine.CONTEXT_SIZE, threads)
-            if (handle == 0L) null else TextEngine(handle, spec, textDispatcher)
+            openText(spec)
         }
+        textThreads = threads
         text = engine
         _status.value = _status.value.copy(
             textLoading = false,
@@ -178,19 +201,45 @@ class EngineManager(
         engine
     }
 
-    /** Loads both models in the background so they are ready when the user stops talking. */
-    fun prewarm(withText: Boolean) {
+    private fun openSpeech(spec: ModelSpec, threads: Int): SpeechEngine? {
+        ensureNative()
+        val kind = if (spec.family == SpeechFamily.PARAKEET) NativeBridge.ASR_PARAKEET else NativeBridge.ASR_WHISPER
+        val handle = NativeBridge.asrLoad(models.file(spec).absolutePath, kind, threads)
+        return if (handle == 0L) null else SpeechEngine(handle, spec, speechDispatcher, scope)
+    }
+
+    private fun openText(spec: ModelSpec): TextEngine? {
+        ensureNative()
+        // The companion model (when there is one) guesses the next words and makes writing faster.
+        val drafter = spec.companion?.takeIf { models.isInstalled(it) }?.let { models.file(it).absolutePath }.orEmpty()
+        val cache = File(context.noBackupFilesDir, "instrucoes").apply { mkdirs() }
+        // Saved instructions of older versions or models that are gone.
+        cache.listFiles()?.sortedByDescending { it.lastModified() }?.drop(MAX_SAVED_PROMPTS)?.forEach { it.delete() }
+        val handle = NativeBridge.llmLoad(models.file(spec).absolutePath, drafter, cache.absolutePath, TextEngine.CONTEXT_SIZE, threads)
+        return if (handle == 0L) null else TextEngine(handle, spec, textDispatcher, scope)
+    }
+
+    /** Gets both models ready in the background. [style] is null when no revision is needed. */
+    fun prewarm(style: PolishStyle?) {
         scope.launch {
             runCatching { speech() }.onFailure { Log.w(TAG, "speech prewarm failed", it) }
         }
-        if (withText) {
+        if (style != null) {
             scope.launch {
-                runCatching {
-                    val engine = text() ?: return@runCatching
-                    engine.warmup(Prompts.prefixMessages(settings.current.polishStyle))
-                }.onFailure { Log.w(TAG, "text prewarm failed", it) }
+                runCatching { text()?.warmup(prompts.prefix(style)) }.onFailure { Log.w(TAG, "text prewarm failed", it) }
             }
         }
+    }
+
+    /**
+     * The keyboard appeared: people who dictate should not wait for the model to load. Speech is
+     * light; the text model is only woken up when the phone has memory to spare.
+     */
+    fun onKeyboardShown() {
+        val s = settings.current
+        if (!s.keepReady || selectedSpeechModel(s) == null) return
+        if (_status.value.speechReady || _status.value.speechLoading) return touch()
+        scope.launch { runCatching { speech() } }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -198,25 +247,20 @@ class EngineManager(
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Loads [spec] as a dedicated Whisper engine (the one used for dictation is released first, so
+     * Loads [spec] as a dedicated speech engine (the one used for dictation is released first, so
      * only one model occupies memory), runs [block] and frees it. Returns the load time and the
      * block's result, or null if the model could not be loaded.
      */
-    suspend fun <T> withDedicatedSpeech(spec: ModelSpec, block: suspend (SpeechEngine) -> T): Pair<Long, T>? =
+    suspend fun <T> withDedicatedSpeech(spec: ModelSpec, threads: Int = this.threads, block: suspend (SpeechEngine) -> T): Pair<Long, T>? =
         speechMutex.withLock {
             releaseSpeechLocked()
             val started = SystemClock.elapsedRealtime()
-            val handle = withContext(speechDispatcher) {
-                ensureNative()
-                NativeBridge.whisperLoad(models.file(spec).absolutePath, true)
-            }
-            if (handle == 0L) return@withLock null
+            val engine = withContext(speechDispatcher) { openSpeech(spec, threads) } ?: return@withLock null
             val loadMs = SystemClock.elapsedRealtime() - started
-            val engine = SpeechEngine(handle, spec, speechDispatcher, vadModelPath())
             try {
                 loadMs to block(engine)
             } finally {
-                withContext(NonCancellable + speechDispatcher) { NativeBridge.whisperFree(handle) }
+                withContext(NonCancellable) { free(engine) }
             }
         }
 
@@ -225,17 +269,12 @@ class EngineManager(
         textMutex.withLock {
             releaseTextLocked()
             val started = SystemClock.elapsedRealtime()
-            val handle = withContext(textDispatcher) {
-                ensureNative()
-                NativeBridge.llmLoad(models.file(spec).absolutePath, TextEngine.CONTEXT_SIZE, threads)
-            }
-            if (handle == 0L) return@withLock null
+            val engine = withContext(textDispatcher) { openText(spec) } ?: return@withLock null
             val loadMs = SystemClock.elapsedRealtime() - started
-            val engine = TextEngine(handle, spec, textDispatcher)
             try {
                 loadMs to block(engine)
             } finally {
-                withContext(NonCancellable + textDispatcher) { NativeBridge.llmFree(handle) }
+                withContext(NonCancellable) { free(engine) }
             }
         }
 
@@ -257,30 +296,37 @@ class EngineManager(
     }
 
     fun releaseAll() {
-        scope.launch {
-            speechMutex.withLock { releaseSpeechLocked() }
-            textMutex.withLock { releaseTextLocked() }
-        }
+        if (working.get() > 0) return
+        scope.launch { releaseAllNow() }
+    }
+
+    private suspend fun free(engine: SpeechEngine) {
+        engine.close()
+        withContext(speechDispatcher) { NativeBridge.asrFree(engine.handle) }
+    }
+
+    private suspend fun free(engine: TextEngine) {
+        engine.close()
+        withContext(textDispatcher) { NativeBridge.llmFree(engine.handle) }
     }
 
     private suspend fun releaseSpeechLocked() {
         val engine = speech ?: return
         speech = null
-        engine.abort()
-        withContext(speechDispatcher) { NativeBridge.whisperFree(engine.handle) }
+        free(engine)
         _status.value = _status.value.copy(speechReady = false)
     }
 
     private suspend fun releaseTextLocked() {
         val engine = text ?: return
         text = null
-        engine.abort()
-        withContext(textDispatcher) { NativeBridge.llmFree(engine.handle) }
+        free(engine)
         _status.value = _status.value.copy(textReady = false)
     }
 
     companion object {
         private const val TAG = "EngineManager"
+        private const val MAX_SAVED_PROMPTS = 8
         private const val NATIVE_STACK = 16L * 1024 * 1024
     }
 }

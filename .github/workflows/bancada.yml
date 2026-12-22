@@ -1,5 +1,5 @@
 # Mede os modelos de IA com o mesmo motor do celular, num processador ARM do GitHub.
-# Roda ao enviar um ramo "bancada/…". O arquivo bancada/roteiro.sh diz o que medir.
+# Roda ao enviar um ramo "bancada/<parte>"; as partes estão em bancada/roteiro.sh.
 name: Bancada de modelos
 on:
   push:
@@ -8,10 +8,6 @@ permissions:
   contents: read
 jobs:
   medir:
-    strategy:
-      fail-fast: false
-      matrix:
-        parte: [voz, gemma, outros]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
@@ -25,4 +21,4 @@ jobs:
           cmake -S bancada -B build -G Ninja -DGGML_NATIVE=ON -DGGML_CPU_KLEIDIAI=ON > /dev/null
           ninja -C build bancada | tail -2
       - name: Medir
-        run: bash bancada/roteiro.sh ${{ matrix.parte }}
+        run: bash bancada/roteiro.sh "${GITHUB_REF_NAME##*/}"

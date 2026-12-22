@@ -37,6 +37,19 @@ gemma)
   baixar unsloth/gemma-4-E2B-it-qat-GGUF gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf qat2.gguf
   "$B" llm m/qat2.gguf m/mtpq.gguf $T $P $C cache tudo
   ;;
+ritmo)
+  # O que limita a leitura do texto? Compara opções do motor com o mesmo modelo.
+  baixar ggml-org/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_0.gguf g4.gguf
+  for k in ON OFF; do
+    cmake -S third_party/llama.cpp -B b-$k -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DGGML_OPENMP=OFF -DGGML_CPU_KLEIDIAI=$k -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_OPENSSL=OFF > /dev/null
+    ninja -C b-$k llama-bench 2>&1 | tail -1
+    echo "== kleidiai=$k"
+    b-$k/bin/llama-bench -m m/g4.gguf -t 4 -p 4,8,12,64,256 -n 32 -ub 256 -fa 0,1 -r 2 2>/dev/null | grep -E "pp|tg|test"
+    b-$k/bin/llama-bench -m m/g4.gguf -t 4 -p 256 -n 32 -ub 256 -fa 1 -ctk f32 -ctv f32 -r 2 2>/dev/null | grep -E "pp|tg"
+    b-$k/bin/llama-bench -m m/g4.gguf -t 4 -pg 1024,32 -p 0 -n 0 -ub 256 -fa 0,1 -r 1 2>/dev/null | grep -E "pp"
+  done
+  grep -iE "sve|i8mm|dotprod" b-ON/CMakeCache.txt | head
+  ;;
 outros)
   baixar unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_0.gguf q2.gguf; "$B" llm m/q2.gguf - $T $P $C cache simples quieto; "$B" llm m/q2.gguf - $T $P $C cache tudo
   baixar LiquidAI/LFM3-1.7B-GGUF LFM3-1.7B-QAD-Q4_0.gguf lfm.gguf; "$B" llm m/lfm.gguf - $T $P $C cache simples quieto; "$B" llm m/lfm.gguf - $T $P $C cache tudo

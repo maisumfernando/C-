@@ -1,70 +1,77 @@
 package com.fernandogodinho.teclado.engine
 
 import com.fernandogodinho.teclado.models.ModelSpec
+import com.fernandogodinho.teclado.models.SpeechFamily
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlin.math.ceil
 
 data class Transcript(val text: String, val language: String)
 
-/** Whisper speech-to-text bound to one loaded model. */
+/**
+ * Runs [block] on [dispatcher] and calls [onCancel] at the very moment the caller is cancelled.
+ * (withContext would wait for the blocking native call to end before reporting the cancellation.)
+ */
+internal suspend fun <T> CoroutineScope.runNative(dispatcher: CoroutineDispatcher, onCancel: () -> Unit, block: () -> T?): T? =
+    suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { onCancel() }
+        this@runNative.launch(dispatcher) {
+            val result = if (cont.isActive) runCatching(block).getOrNull() else null
+            if (cont.isActive) cont.resume(result)
+        }
+    }
+
+/** Speech-to-text bound to one loaded model (Parakeet or Whisper). */
 class SpeechEngine(
     val handle: Long,
     val spec: ModelSpec,
     private val dispatcher: CoroutineDispatcher,
-    private val vadModelPath: String,
+    private val scope: CoroutineScope,
 ) {
     @Volatile
-    private var aborted = false
+    private var closed = false
 
-    private val beamSize = if (spec.id.contains("large")) 3 else 1
+    /** Parakeet is fast enough to show the words while they are being said. */
+    val live: Boolean get() = spec.family == SpeechFamily.PARAKEET
 
-    fun abort() {
-        aborted = true
-        NativeBridge.whisperAbort(handle)
+    fun close() {
+        closed = true
+        NativeBridge.asrAbort(handle, Long.MAX_VALUE)
     }
 
     /**
-     * Transcribes [length] samples of 16 kHz mono PCM starting at [offset].
-     * With [fast] enabled the encoder only processes the audio actually present instead of a full
-     * 30 s window; if the result looks degenerate it is redone with the full window.
+     * Transcribes [length] samples of 16 kHz mono PCM starting at [offset]. Returns null when it
+     * was stopped or failed. [urgent] requests go ahead of the text model.
      */
     suspend fun transcribe(
-        samples: FloatArray,
-        offset: Int,
-        length: Int,
-        language: String,
-        prompt: String,
-        threads: Int,
-        fast: Boolean,
+        samples: FloatArray, offset: Int, length: Int, language: String, prompt: String, fast: Boolean, urgent: Boolean = true,
     ): Transcript? {
-        val job = coroutineContext[Job]
-        val registration = job?.invokeOnCompletion { cause -> if (cause != null) NativeBridge.whisperAbort(handle) }
-        try {
-            return withContext(dispatcher) {
-                if (aborted) return@withContext null
-                val seconds = length / SAMPLE_RATE.toDouble()
-                val reducedCtx = if (fast) reducedAudioContext(seconds) else 0
-                var result = run(samples, offset, length, language, prompt, threads, reducedCtx)
-                if (reducedCtx > 0 && result != null && TranscriptCleaner.looksDegenerate(result.text, seconds)) {
-                    result = run(samples, offset, length, language, prompt, threads, 0)
-                }
-                result
-            }
-        } finally {
-            registration?.dispose()
+        if (closed || length <= 0) return null
+        val seconds = length / SAMPLE_RATE.toDouble()
+        val reduced = if (fast && spec.family == SpeechFamily.WHISPER) reducedAudioContext(seconds) else 0
+        val first = run(samples, offset, length, language, prompt, reduced, urgent)
+        if (reduced > 0 && first != null && TranscriptCleaner.looksDegenerate(first.text, seconds)) {
+            return run(samples, offset, length, language, prompt, 0, urgent)
         }
+        return first
     }
 
-    private fun run(
-        samples: FloatArray, offset: Int, length: Int, language: String, prompt: String, threads: Int, audioCtx: Int,
+    private suspend fun run(
+        samples: FloatArray, offset: Int, length: Int, language: String, prompt: String, audioCtx: Int, urgent: Boolean,
     ): Transcript? {
-        val out = NativeBridge.whisperTranscribe(
-            handle, samples, offset, length, language, prompt, threads, beamSize, audioCtx, vadModelPath, 0.6f,
-        ) ?: return null
-        return Transcript(text = out.getOrElse(0) { "" }, language = out.getOrElse(1) { "" })
+        val ticket = NativeBridge.nextTicket()
+        val beam = if (spec.id.contains("large")) 2 else 1
+        return scope.runNative(dispatcher, onCancel = { NativeBridge.asrAbort(handle, ticket) }) {
+            if (closed) {
+                null
+            } else {
+                NativeBridge.asrRun(handle, samples, offset, length, language, prompt, beam, audioCtx, urgent, ticket)
+                    ?.let { Transcript(it[0], it[1]) }
+            }
+        }
     }
 
     private fun reducedAudioContext(seconds: Double): Int {

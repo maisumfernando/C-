@@ -3,7 +3,6 @@ package com.fernandogodinho.teclado.ime
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
 import android.text.TextUtils
@@ -209,6 +208,13 @@ class KeyboardController(
     // Lifecycle
     // ---------------------------------------------------------------------------------------
 
+    /**
+     * A field got the focus. Only here is the cursor in [info] the real one: when the keyboard is hidden
+     * and shown again on the same field, Android hands over this same, by then outdated, description.
+     */
+    fun onFieldFocused(info: EditorInfo) = field.start(info.initialSelStart, info.initialSelEnd)
+
+    /** The keyboard is about to appear (or to continue) on the field described by [info]. */
     fun onStartInput(info: EditorInfo, restarting: Boolean = false) {
         // Some apps restart the input on every change; keep open panels when it is the same field.
         val sameField = restarting && editorInfo?.let { it.packageName == info.packageName && it.fieldId == info.fieldId } == true
@@ -242,8 +248,6 @@ class KeyboardController(
         shift = ShiftState.OFF
         lastCorrection = null
         autoSpace = false
-        val initial = if (privateField || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) null else info.getInitialTextBeforeCursor(256, 0)
-        field.start(info.initialSelStart, info.initialSelEnd, initial)
         if (pendingDictation?.let { SystemClock.elapsedRealtime() - it.at > PENDING_MS } == true) pendingDictation = null
         if (dictation == null) lastDictation = null
         sensitiveWarned.clear()

@@ -246,8 +246,14 @@ def dictation_test():
     screen("18-resultado", 0)
     if press("Substituir", 1): short = field(); say("mais curto:", short); check("ferramenta trocou o texto", r".{15,}", short); screen("19-trocado", 0)
 
+    # Agora com os modelos já na memória, como no dia a dia: as palavras têm de aparecer durante a fala.
+    n0 = len(timings()); tap(*(find("Ditar") or mic))
+    for i in range(1, 6): screen(f"20-ao-vivo-{i}", 2.4)
+    live = [t for t in timings()[n0:] if "of voice" in t]; say("rascunhos durante a fala:", live)
+    check("rascunhos ao vivo", "sim", "sim" if len(live) >= 3 else f"só {len(live)}")
+
     # Fechar o teclado no meio da fala não pode perder o que foi dito.
-    tap(*mic); time.sleep(9); sh("input keyevent 4"); time.sleep(12)
+    sh("input keyevent 4"); time.sleep(25)
     if open_keyboard():
         screen("20-guardado", 0.5); n = len(field())
         if press("Inserir ditado", 1.5): check("ditado guardado", rf".{{{n + 20},}}", field())

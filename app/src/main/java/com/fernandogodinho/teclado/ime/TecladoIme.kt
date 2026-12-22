@@ -120,6 +120,11 @@ class TecladoIme : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Sa
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        attribute?.let(controller::onFieldFocused)
+    }
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         controller.clipboard.enabled = tecladoApp.settings.current.clipboardHistory

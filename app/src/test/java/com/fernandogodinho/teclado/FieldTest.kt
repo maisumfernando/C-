@@ -33,7 +33,18 @@ class FieldTest {
         } as InputConnection
     }
 
-    private fun open(app: App) = Field(clock = { 0 }) { app.ic }.apply { start(app.cursor, app.cursor, app.text) }
+    /** The first question, when the field gets the focus, is the only one. */
+    private fun open(app: App) = Field(clock = { 0 }) { app.ic }.apply { start(app.cursor, app.cursor); before(1); app.questions = 0 }
+
+    @Test fun hidingAndShowingTheKeyboardKeepsTheRealPosition() {
+        val app = App("Doutor Simão")
+        val f = open(app)
+        f.forget() // keyboard hidden
+        app.cursor = 6
+        assertTrue(f.onSelection(6, 6)) // the tap that brings it back
+        assertEquals("Doutor", f.before(20))
+        assertEquals(6, f.cursor)
+    }
 
     @Test fun typingNeverAsksTheApp() {
         val app = App("Olá")
@@ -82,7 +93,7 @@ class FieldTest {
 
     @Test fun privateFieldsAreNotRemembered() {
         val app = App("segredo")
-        val f = Field(clock = { 0 }) { app.ic }.apply { remember = false; start(7, 7, app.text) }
+        val f = Field(clock = { 0 }) { app.ic }.apply { remember = false; start(7, 7) }
         f.commit("1")
         assertEquals("o1", f.before(2))
         assertEquals(1, app.questions)

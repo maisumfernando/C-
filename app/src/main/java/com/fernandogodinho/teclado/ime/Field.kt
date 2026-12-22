@@ -35,15 +35,10 @@ class Field(private val clock: () -> Long = SystemClock::uptimeMillis, private v
 
     val connected: Boolean get() = connection() != null
 
-    fun start(selStart: Int, selEnd: Int, initial: CharSequence?) {
+    fun start(selStart: Int, selEnd: Int) {
         forget()
         cursor = minOf(selStart, selEnd)
         hasSelection = selStart != selEnd && selStart >= 0 && selEnd >= 0
-        if (remember && initial != null && cursor >= 0) {
-            text.append(initial.takeLast(KEEP))
-            fromStart = initial.length >= cursor
-            known = true
-        }
     }
 
     /** Drops the copy: the next question goes to the app. */

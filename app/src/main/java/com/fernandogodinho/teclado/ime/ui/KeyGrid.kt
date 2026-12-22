@@ -505,7 +505,7 @@ fun KeyGrid(
     }
 }
 
-/** Test builds say where each key is, so that the emulator script can press them (tools/emulador.sh). */
+/** Test builds say where each key is, so that the emulator script can press them (tools/emulador.py). */
 private fun tellTests(geometry: List<KeyGeo>, at: LayoutCoordinates) {
     val o = at.positionOnScreen()
     android.util.Log.w("TECLAS", geometry.joinToString(" ") { "${it.key.label.replace(" ", "espaço")}=${(o.x + it.rect.center.x).roundToInt()},${(o.y + it.rect.center.y).roundToInt()}" })

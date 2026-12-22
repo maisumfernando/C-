@@ -31,7 +31,7 @@ android {
 
         ndk {
             // Modern Android phones are all 64-bit ARM; keeping a single ABI keeps the APK lean.
-            // The emulator test (tools/emulador.sh) builds for the runner's processor instead.
+            // The emulator test (tools/emulador.py) builds for the runner's processor instead.
             abiFilters += if (providers.gradleProperty("emulador").isPresent) "x86_64" else "arm64-v8a"
         }
 

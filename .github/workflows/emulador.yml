@@ -34,7 +34,7 @@ jobs:
       - name: Compilar a versão de ensaio
         run: ./gradlew --no-daemon -Pemulador=1 :app:assembleEnsaio
       - name: Modelos
-        run: bash tools/emulador.sh modelos
+        run: python3 tools/emulador.py modelos
       - name: Usar o teclado
         uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
         with:
@@ -48,7 +48,7 @@ jobs:
           disk-size: 9000M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash tools/emulador.sh usar
+          script: python3 tools/emulador.py usar
       - name: Telas no registro
         if: always()
         run: cat telas/log.txt; pip install --quiet pillow && python3 tools/capturas_no_registro.py telas 76 640

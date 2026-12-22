@@ -10,6 +10,7 @@ Ao terminar uma sessão de trabalho, **atualize este arquivo e o diário**.
 - Dono: Fernando Godinho (GitHub `maisumfernando`). Público: brasileiros, divulgado no canal dele no YouTube.
 - Nome do app: "Teclado do Fernando Godinho", traduzido em ~75 idiomas mantendo o nome intacto
   (`app/src/main/res/values-*/strings.xml` e `fastlane/metadata/android/*/title.txt`, limite de 30 caracteres).
+- O projeto não aceita colaboradores externos: só o dono e o Claude (inclusive no Claude Duet). Aviso no README e em `CONTRIBUTING.md`.
 - Licença: Apache 2.0 (`LICENSE`, `LICENCAS-DE-TERCEIROS.md`).
 - Prioridades do dono, em ordem: **segurança/privacidade**, facilidade e prazer de uso, qualidade do português,
   rodar na maioria dos Androids (inclusive Huawei com EMUI/Android 12), inovação.
@@ -95,7 +96,7 @@ O contêiner do Claude não alcança o Android SDK nem o Maven: **quem compila �
   `python3 tools/ler_capturas.py registro.txt pasta`.
 - `.github/workflows/emulador.yml` (ramos `emulador/**`): instala a versão de ensaio (igual à publicada, com R8) num celular
   emulado x86_64 e usa o teclado de verdade: digita, dita `files/ditado.wav` no lugar do microfone, revisa e roda o teste
-  de velocidade com os modelos reais (`tools/emulador.sh`).
+  de velocidade com os modelos reais (`tools/emulador.py`).
 - `.github/workflows/bancada.yml` (ramos `bancada/<parte>`): mede modelos num servidor ARM (`bancada/roteiro.sh`).
   Mudou `assets/prompts/revisao.txt` ou `SpokenForms`? Rode `bancada/final` e leia as respostas.
 - Lógica pura dá para testar aqui com `kotlinc` (pelo npm ou GitHub) e um JUnit de mentira.

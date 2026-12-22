@@ -65,7 +65,7 @@ git clone --recursive https://github.com/maisumfernando/C-
 ./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-`app/` é o aplicativo, `docs/` é o site e `bancada/` mede os modelos fora do celular com o mesmo motor. O [teste no emulador](tools/emulador.sh) usa o teclado de verdade: digita, dita uma gravação e revisa com os modelos reais. A arquitetura está em [CLAUDE.md](CLAUDE.md).
+`app/` é o aplicativo, `docs/` é o site e `bancada/` mede os modelos fora do celular com o mesmo motor. O [teste no emulador](tools/emulador.py) usa o teclado de verdade: digita, dita uma gravação e revisa com os modelos reais. A arquitetura está em [CLAUDE.md](CLAUDE.md).
 
 Achou um problema? [Abra um relato](https://github.com/maisumfernando/C-/issues).
 
@@ -76,6 +76,10 @@ O que você fala e escreve não vai para a internet. O texto só sai do celular 
 ## Apoiar
 
 O projeto é gratuito. Quem quiser pode apoiar o canal [Fernando Godinho](https://www.youtube.com/results?search_query=Fernando+Godinho) com um Pix para `fjgs@outlook.com`.
+
+## Colaboradores
+
+Este projeto não aceita colaboradores externos. Só Fernando Godinho e o Claude, inclusive no Claude Duet, trabalham neste código.
 
 ## Licença
 

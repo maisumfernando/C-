@@ -62,7 +62,7 @@ app/src/main/assets/prompts/      instruções e exemplos da revisão, lidos pel
 app/src/test, app/src/testDebug   testes JVM e capturas de tela (Roborazzi) em app/build/screenshots/
 bancada/                          mede modelos fora do celular com o mesmo motor
 catalog/models.json               catálogo online, lido do ramo main; só ADICIONA modelos
-docs/                             site (GitHub Pages por Actions)
+docs/                             site (vai para o ramo gh-pages)
 tools/                            ícones, capturas, imagens do site, teste no emulador, certificado, diário
 third_party/                      submódulos fixados: whisper.cpp v1.9.5, llama.cpp b12068
 ```
@@ -92,7 +92,7 @@ third_party/                      submódulos fixados: whisper.cpp v1.9.5, llama
 O contêiner do Claude não alcança o Android SDK nem o Maven: **quem compila é o GitHub Actions**.
 
 - `.github/workflows/compilar.yml` (main e `melhorias/**`): testes, telas e APK assinado. As telas saem em base64 no registro
-  da etapa "Telas no registro"; recupere com `gh api repos/maisumfernando/C-/actions/jobs/<id>/logs` e
+  da etapa "Telas no registro"; recupere com `gh api repos/maisumfernando/fg-teclado/actions/jobs/<id>/logs` e
   `python3 tools/ler_capturas.py registro.txt pasta`.
 - `.github/workflows/emulador.yml` (ramos `emulador/**`): instala a versão de ensaio (igual à publicada, com R8) num celular
   emulado x86_64 e usa o teclado de verdade: digita, dita `files/ditado.wav` no lugar do microfone, revisa e roda o teste
@@ -124,9 +124,10 @@ python3 tools/imagens_do_site.py app/build/screenshots   # atualiza as imagens d
 
 - Os secrets de assinatura existem (a CI publicou a 1.2.0). A chave é do dono; nunca peça nem abra.
 - `Teclado-do-Fernando-Godinho.apk` tem nome fixo: `releases/latest/download/` sempre leva à versão mais nova.
-- Site: `docs/` em `https://maisumfernando.github.io/C-/`. Precisa de Settings > Pages > Source: GitHub Actions. O app não
-  depende do site. Se o repositório for renomeado, os endereços `github.com` continuam por redirecionamento, mas os
-  `github.io` mudam: troque em `docs/`, `README.md` e aqui.
+- Site: `docs/` em `https://maisumfernando.github.io/fg-teclado/`. O Pages serve o ramo `gh-pages`, e `site.yml` troca o conteúdo dele
+  a cada mudança em `docs/` no `main`. O app não depende do site.
+- O repositório se chamava `C-` até 22/12/2026. Os endereços antigos de `github.com` redirecionam; os de `github.io`, não.
+- O Claude não consegue mudar as configurações do repositório (ramo padrão, descrição) nem apagar ramos: peça ao dono.
 
 ## Atualizar modelos (sem nova versão do app)
 

@@ -1,5 +1,5 @@
-# Publica a pasta docs/ em https://maisumfernando.github.io/C-/
-# Precisa de Settings > Pages > Source: GitHub Actions. Sem isso, a publicação é pulada com um aviso.
+# Publica a pasta docs/ em https://maisumfernando.github.io/fg-teclado/
+# O GitHub Pages serve o ramo gh-pages (Settings > Pages > Deploy from a branch). Este fluxo troca o conteúdo dele.
 name: Publicar o site
 on:
   push:
@@ -7,33 +7,22 @@ on:
     paths: ['docs/**', '.github/workflows/site.yml']
   workflow_dispatch:
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 concurrency:
   group: site
   cancel-in-progress: false
 jobs:
   publicar:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.p.outputs.page_url }}
     steps:
-      - id: ligado
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/pages" > /dev/null 2>&1 && echo "sim=true" >> "$GITHUB_OUTPUT" || echo "::warning::O GitHub Pages está desligado. Ligue em Settings, Pages, Source, GitHub Actions."
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        if: steps.ligado.outputs.sim == 'true'
         with:
           persist-credentials: false
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-        if: steps.ligado.outputs.sim == 'true'
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        if: steps.ligado.outputs.sim == 'true'
-        with:
-          path: docs
-      - id: p
-        if: steps.ligado.outputs.sim == 'true'
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Trocar o conteúdo do ramo gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir /tmp/site && cp -r docs/. /tmp/site/ && touch /tmp/site/.nojekyll && cd /tmp/site
+          git init -q -b gh-pages && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Site $GITHUB_SHA"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" gh-pages

@@ -114,7 +114,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       V: ${{ needs.apk.outputs.versao }}
@@ -139,4 +138,3 @@ jobs:
           json.dump({"versionName": v, "versionCode": a * 10000 + b * 100 + c, "notes": notes.split("\n\n")[0][:400]}, open("versao.json", "w", encoding="utf-8"), ensure_ascii=False)
           PY
           gh release create "v$V" Teclado-do-Fernando-Godinho*.apk Teclado-do-Fernando-Godinho-*.sha256 versao.json --target "$GITHUB_SHA" --title "Teclado do Fernando Godinho $V" --notes-file notas.md --latest
-          gh workflow run site.yml --ref main

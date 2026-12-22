@@ -6,7 +6,7 @@ package com.fernandogodinho.teclado.core
  */
 object ProjectInfo {
     const val GITHUB_OWNER = "maisumfernando"
-    const val SOURCE_CODE = "https://github.com/$GITHUB_OWNER/C-"
+    const val SOURCE_CODE = "https://github.com/$GITHUB_OWNER/fg-teclado"
 
     /** Page of the newest version, with the APK. */
     const val DOWNLOAD_PAGE = "$SOURCE_CODE/releases/latest"

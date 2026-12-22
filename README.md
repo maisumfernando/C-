@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/marca.svg" width="86" alt=""></p>
 <h1 align="center">Teclado do Fernando Godinho</h1>
 <p align="center">Teclado gratuito e de código aberto para Android que escreve o que você fala.<br>A voz e a revisão do português rodam no próprio celular, sem internet.</p>
-<p align="center"><a href="https://maisumfernando.github.io/C-/"><b>Site e instalação</b></a> · <a href="https://github.com/maisumfernando/C-/releases/latest/download/Teclado-do-Fernando-Godinho.apk"><b>Baixar o APK</b></a></p>
+<p align="center"><a href="https://maisumfernando.github.io/fg-teclado/"><b>Site e instalação</b></a> · <a href="https://github.com/maisumfernando/fg-teclado/releases/latest/download/Teclado-do-Fernando-Godinho.apk"><b>Baixar o APK</b></a></p>
 
 ![O teclado ouvindo, escrevendo e com as teclas à mostra](docs/assets/capa.webp)
 
@@ -35,7 +35,7 @@ O preparo de 35 s agora acontece uma vez só, em 11 s, e fica salvo.
 
 ## Instalar
 
-1. No celular, baixe o [APK](https://github.com/maisumfernando/C-/releases/latest/download/Teclado-do-Fernando-Godinho.apk) e abra o arquivo. O Android pede para autorizar a instalação por esse aplicativo.
+1. No celular, baixe o [APK](https://github.com/maisumfernando/fg-teclado/releases/latest/download/Teclado-do-Fernando-Godinho.apk) e abra o arquivo. O Android pede para autorizar a instalação por esse aplicativo.
 2. Abra o teclado e siga os quatro passos da tela: ativar, escolher, permitir o microfone e baixar os modelos (3,3 GB, de preferência no Wi-Fi).
 
 Funciona do Android 8 em diante, em celulares de 64 bits. Para a revisão por IA, o ideal são 8 GB de memória; com 4 GB dá para usar o ditado com a limpeza por regras.
@@ -61,17 +61,17 @@ F0:16:1C:1E:FF:9B:C0:9F:30:BB:D7:A9:68:A6:DD:63:73:E0:92:BD:7C:38:BF:79:F8:64:D7
 Precisa do JDK 17, do Android SDK 36, do NDK 28.2.13676358 e do CMake 3.31.6.
 
 ```bash
-git clone --recursive https://github.com/maisumfernando/C-
+git clone --recursive https://github.com/maisumfernando/fg-teclado
 ./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
 `app/` é o aplicativo, `docs/` é o site e `bancada/` mede os modelos fora do celular com o mesmo motor. O [teste no emulador](tools/emulador.py) usa o teclado de verdade: digita, dita uma gravação e revisa com os modelos reais. A arquitetura está em [CLAUDE.md](CLAUDE.md).
 
-Achou um problema? [Abra um relato](https://github.com/maisumfernando/C-/issues).
+Achou um problema? [Abra um relato](https://github.com/maisumfernando/fg-teclado/issues).
 
 ## Privacidade
 
-O que você fala e escreve não vai para a internet. O texto só sai do celular se você usar a função de digitar na TV, pelo Wi-Fi de casa. Sem conta, sem anúncios e sem coleta de dados. A [página de privacidade](https://maisumfernando.github.io/C-/privacidade.html) lista cada conexão que o aplicativo faz, e [SECURITY.md](SECURITY.md) explica as proteções.
+O que você fala e escreve não vai para a internet. O texto só sai do celular se você usar a função de digitar na TV, pelo Wi-Fi de casa. Sem conta, sem anúncios e sem coleta de dados. A [página de privacidade](https://maisumfernando.github.io/fg-teclado/privacidade.html) lista cada conexão que o aplicativo faz, e [SECURITY.md](SECURITY.md) explica as proteções.
 
 ## Apoiar
 

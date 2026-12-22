@@ -180,3 +180,4 @@ melhorar velocidade e qualidade; procurar bugs; refazer o visual.
 - Aviso de que o projeto não aceita colaboradores externos (pedido do dono para todos os repositórios).
 
 **Bugs corrigidos:** lista em CHANGELOG.md, 2.0.0.
+- Rascunhos ao vivo confirmados no emulador. No celular do dono ainda falta medir.

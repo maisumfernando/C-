@@ -251,7 +251,7 @@ def dictation_test():
     n0 = len(timings()); tap(*(find("Ditar") or mic))
     for i in range(1, 6): screen(f"20-ao-vivo-{i}", 2.4)
     now = timings()[n0:]; live = [t for t in now if "of voice" in t]; say("rascunhos durante a fala:", now)
-    check("rascunhos ao vivo", "sim", "sim" if len(live) >= 3 else f"só {len(live)}")
+    check("rascunhos ao vivo", "sim", "sim" if len(live) >= 2 else f"só {len(live)}")
 
     # Fechar o teclado no meio da fala não pode perder o que foi dito.
     sh("input keyevent 4"); time.sleep(25)

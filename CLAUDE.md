@@ -97,6 +97,9 @@ O contêiner do Claude não alcança o Android SDK nem o Maven: **quem compila �
 - `.github/workflows/emulador.yml` (ramos `emulador/**`): instala a versão de ensaio (igual à publicada, com R8) num celular
   emulado x86_64 e usa o teclado de verdade: digita, dita `files/ditado.wav` no lugar do microfone, revisa e roda o teste
   de velocidade com os modelos reais (`tools/emulador.py`).
+  Um ramo como `emulador/ditado+digitar` roda só essas partes (digitar, ditado, microfone, velocidade, download).
+  Os tempos do emulador não valem para um celular: ele desenha a tela no processador, e os threads da IA esperam uns pelos outros
+  (com 4 threads o primeiro rascunho levou 29 s; com 2, 2 s). Por isso `files/nucleos` limita a IA a dois núcleos nesse teste.
   Leia o resumo com as linhas CERTO e ERRADO no fim do registro. **Rode antes de publicar**: em 2026-12 ele achou uma falha que
   derrubava todo ditado e que nenhum teste de unidade via.
 - `.github/workflows/bancada.yml` (ramos `bancada/<parte>`): mede modelos num servidor ARM (`bancada/roteiro.sh`).

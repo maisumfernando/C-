@@ -6,6 +6,10 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import com.fernandogodinho.teclado.BuildConfig
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -45,6 +49,33 @@ class TecladoIme : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Sa
     /** Height in px of the visible keyboard (the input view also has a transparent area above it for popups). */
     var keyboardHeightPx by mutableIntStateOf(0)
 
+    /** What the navigation bar and the camera hole take from each side of the keyboard, in px. */
+    var edges by mutableStateOf(androidx.core.graphics.Insets.NONE)
+        private set
+
+    /**
+     * Compose keeps new insets waiting while a window slides in. The first time the keyboard opens, the
+     * navigation bar is announced exactly then: the last row stayed under it and, at the first letter, the
+     * whole keyboard jumped up. So the keyboard asks the window itself, and asks again once it has settled.
+     */
+    private fun readEdges(insets: WindowInsetsCompat?) {
+        val now = insets?.getInsets(WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()) ?: return
+        if (BuildConfig.DEBUG && now != edges) android.util.Log.w("BORDAS", "$now")
+        if (now != edges) edges = now
+    }
+
+    /** The buttons Android draws below the keys follow the theme: dark on light keyboards. */
+    fun tintNavigation(darkKeyboard: Boolean) {
+        window.window?.let { w -> WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightNavigationBars = !darkKeyboard }
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        val view = inputViewRef ?: return
+        ViewCompat.requestApplyInsets(view)
+        for (ms in longArrayOf(0, 60, 180, 400, 900)) view.postDelayed({ readEdges(ViewCompat.getRootWindowInsets(view)) }, ms)
+    }
+
     override fun onCreate() {
         super.onCreate()
         savedStateController.performAttach()
@@ -64,6 +95,8 @@ class TecladoIme : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Sa
         decor?.setViewTreeSavedStateRegistryOwner(this)
         window.window?.let { w ->
             WindowCompat.setDecorFitsSystemWindows(w, false)
+            // With three buttons, Android would paint a veil behind them: the keyboard's own colour is enough.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) w.isNavigationBarContrastEnforced = false
             // Sideways, the background goes all the way to the edge, beside the camera hole too.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 w.attributes = w.attributes.apply {
@@ -80,6 +113,7 @@ class TecladoIme : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Sa
             setViewTreeViewModelStoreOwner(this@TecladoIme)
             setViewTreeSavedStateRegistryOwner(this@TecladoIme)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets -> insets.also(::readEdges) }
             setContent { KeyboardRoot(this@TecladoIme, controller) }
         }
     }

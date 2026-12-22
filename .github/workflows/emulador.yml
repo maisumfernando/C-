@@ -47,7 +47,8 @@ jobs:
           heap-size: 512M
           disk-size: 9000M
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # "-cpu host" empresta ao celular as instruções do processador da máquina: sem isso a IA fica vinte vezes mais lenta.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -qemu -cpu host
           script: python3 tools/emulador.py usar
       - name: Telas no registro
         if: always()

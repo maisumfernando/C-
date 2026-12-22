@@ -24,13 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +37,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,10 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -108,6 +105,7 @@ fun KeyboardRoot(service: TecladoIme, controller: KeyboardController) {
     val dark = isDark(settings.theme)
     val colors = remember(settings.keyboardTheme, dark) { KeyboardPalette.of(settings.keyboardTheme, dark) }
     val feedback = remember { Feedback(service) }
+    LaunchedEffect(colors) { service.tintNavigation(darkKeyboard = colors.background.luminance() < 0.4f) }
 
     val layout = remember(controller.layoutMode, controller.fieldKind, settings.numberRow) {
         when (controller.layoutMode) {
@@ -130,7 +128,7 @@ fun KeyboardRoot(service: TecladoIme, controller: KeyboardController) {
                     .fillMaxWidth()
                     .onSizeChanged { service.keyboardHeightPx = it.height }
                     .background(colors.background)
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .padding(service.edges.let { e -> with(LocalDensity.current) { PaddingValues.Absolute(e.left.toDp(), 0.dp, e.right.toDp(), e.bottom.toDp()) } })
                     .padding(bottom = 4.dp),
             ) {
                 Toolbar(controller, settings.haptics)

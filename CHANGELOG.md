@@ -33,6 +33,8 @@ O ditado ficou muito mais rápido e o teclado ganhou outra cara. Instala por cim
 - Trocar de campo para a IA que estava escrevendo para o anterior. Antes, o aviso aparecia no campo errado.
 - A calculadora entende desconto e acréscimo (200 + 10% = 220) e responde em reais com os centavos (3.751,50).
 - Nas telas do aplicativo, o campo em que você escreve não fica mais escondido atrás do teclado.
+- Na primeira abertura, a última fileira ficava embaixo da barra de navegação e o teclado inteiro pulava para cima na primeira letra. Não pula mais.
+- Os botões do Android embaixo do teclado aparecem também nos temas claros.
 - Com o celular deitado, o fundo do teclado vai até a borda da tela.
 - A escrita por deslize usa todos os pontos que a tela lê e erra menos nos traços rápidos.
 - Digitar rápido em aplicativos lentos não trava mais: o teclado parou de perguntar ao aplicativo o texto do campo a cada tecla.

@@ -125,7 +125,7 @@ def typing(text):
 
 def check(what, expected, got=None):
     got = field() if got is None else got
-    ok = re.fullmatch(expected, got, re.S) is not None
+    ok = got == expected or re.fullmatch(expected, got, re.S) is not None
     say(f"CERTO  {what}: {got}" if ok else f"ERRADO {what}: «{got}» (esperado: {expected})")
     if not ok: fail()
     return ok
@@ -192,8 +192,8 @@ def setup():
 def type_test():
     m = open_app(fresh=True); say("abriu em", m[1] if m else "?", "ms"); screen("01-inicio", 3)
     if not open_keyboard(): screen("02-sem-teclado"); say(sh("dumpsys input_method | grep -E 'mCurMethodId|mInputShown'")); return False
-    screen("02-teclado", 0); say("teclas:", sorted(keys())[:60]); sh(f"dumpsys gfxinfo {P} reset")
-    typing("nao posso ir amanha. "); check("correção automática", r"Não posso ir amanhã\. ?"); screen("03-digitou", 0)
+    screen("02-teclado", 0); before = keys(); say("teclas:", len(before)); sh(f"dumpsys gfxinfo {P} reset")
+    typing("nao posso ir amanha. "); check("o teclado não se mexeu", str(before["a"]), str(keys()["a"])); check("correção automática", r"Não posso ir amanhã\. ?"); screen("03-digitou", 0)
     typing("voce"); screen("04-sugestoes", 0.6)
     for _ in range(4): key("backspace")
     check("apagar", r"Não posso ir amanhã\. ?")
@@ -282,7 +282,8 @@ def main():
     for part in (type_test, dictation_test, real_microphone_test, speed_test, download_test):
         try: part()
         except Exception as e: say(f"ERRADO {part.__name__} parou: {e!r}"); fail(); screen(f"erro-{part.__name__}", 0)
-    say("registro:", sh("logcat -d -s DictationSession:W EngineManager:W TextPolisher:W teclado:I TecladoNative:I AndroidRuntime:E")[-5000:])
+    say("bordas:", sh("logcat -d -s BORDAS:W | tail -12"))
+    say("registro:", sh("logcat -d -s DictationSession:W EngineManager:W TextPolisher:W teclado:I TecladoNative:I AndroidRuntime:E | grep -v 'load: \\|llama_kv'")[-3000:])
     say(sh(f"dumpsys meminfo {P} | grep -E 'TOTAL PSS|Native Heap'"))
     alive = sh(f"pidof {P}"); say("vivo" if alive else "ERRADO o processo morreu")
     crash = sh("logcat -b crash -d")[-6000:]; say("quedas:", crash or "nenhuma")

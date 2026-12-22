@@ -1,5 +1,6 @@
 package com.fernandogodinho.teclado.engine
 
+import com.fernandogodinho.teclado.BuildConfig
 import com.fernandogodinho.teclado.models.ModelSpec
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,11 @@ data class ChatMessage(val role: String, val content: String) {
 data class GenerationStats(
     val promptEvaluated: Int, val promptMs: Double, val outputTokens: Int, val outputMs: Double, val steps: Int,
 )
+
+/** How long each step took, never what was said. Test builds only (tools/emulador.py reads it). */
+internal fun timing(message: String) {
+    if (BuildConfig.DEBUG) android.util.Log.w("TEMPOS", message)
+}
 
 /** A loaded instruction-tuned language model. */
 class TextEngine(

@@ -15,6 +15,7 @@ import com.fernandogodinho.teclado.engine.TextPolisher
 import com.fernandogodinho.teclado.engine.TranscriptCleaner
 import com.fernandogodinho.teclado.engine.VadEngine
 import com.fernandogodinho.teclado.engine.VocabularyMatcher
+import com.fernandogodinho.teclado.engine.timing
 import com.fernandogodinho.teclado.models.SpeechFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -321,7 +322,9 @@ class DictationSession(
     private suspend fun transcribe(engine: SpeechEngine, from: Int, to: Int, prompt: String, urgent: Boolean = true): String? {
         val samples = audio.copy(from, to)
         if (samples.isEmpty()) return ""
+        val started = SystemClock.elapsedRealtime()
         val result = engine.transcribe(samples, 0, samples.size, language.code, prompt, settings.fastTranscription, urgent)
+        timing("${samples.size / 16} ms of voice in ${SystemClock.elapsedRealtime() - started} ms")
         samples.fill(0f)
         result ?: return null
         if (result.language.isNotBlank()) _state.update { it.copy(language = result.language) }

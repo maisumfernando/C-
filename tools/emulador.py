@@ -208,15 +208,31 @@ def type_test():
     return True
 
 
+def light_screen(on):
+    """O emulador desenha a tela no processador, e a onda da voz animada rouba a vez da IA. Num celular quem desenha é a GPU."""
+    sh("wm size 540x1200; wm density 210; settings put global animator_duration_scale 0" if on else "wm size reset; wm density reset; settings put global animator_duration_scale 1"); time.sleep(3)
+
+
+def timings(): return re.findall(r"TEMPOS\s*: (.*)", sh("logcat -d -s TEMPOS:W"))
+
+
 def dictation_test():
+    light_screen(True)
+    open_app("dictation", fresh=True); time.sleep(2)
+    # Escolher um estilo prepara a revisão em segundo plano, como acontece depois do download.
+    press("Norma-padrão", 1)
+    for _ in range(80):
+        if any("instructions" in t for t in timings()): break
+        time.sleep(3)
+    say("preparo:", timings())
     open_app(fresh=True); time.sleep(3)
     if not open_keyboard(): return
     enter = keys()["enter"]; mic = find("Ditar")
     if not mic: say("ERRADO não achei o botão Ditar"); fail(); return
     tap(*mic); screen("10-ouvindo", 1.2); screen("11-ao-vivo", 3); screen("12-ao-vivo", 4); time.sleep(6)
-    t0 = time.time(); tap(enter[0] - 20, enter[1]); screen("13-revisando", 0.1)
+    t0 = time.time(); tap(enter[0], enter[1]); screen("13-revisando", 0.1)
     text, _ = wait_dictation(40); say(f"ditado no campo {time.time() - t0:.1f} s depois de Concluir (inclui a leitura da tela): {text}")
-    check("ditado", r".{40,}", text); screen("14-inserido", 0.3)
+    say("tempos:", timings()); check("ditado", r".{40,}", text); screen("14-inserido", 0.3)
     key_ok = press("Ver como falei") if find("Ver como falei") else None
     if key_ok: say("como falou:", field()); screen("15-como-falei", 0); press("Usar o revisado")
 
@@ -240,7 +256,7 @@ def dictation_test():
     if mic: tap(*mic); time.sleep(4); press("Cancelar", 1); check("cancelar", re.escape(before))
     sh("cmd uimode night yes"); time.sleep(3); open_keyboard(); screen("21-escuro", 1)
     sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(4); open_keyboard(); screen("22-deitado", 1)
-    sh("settings put system user_rotation 0; cmd uimode night no"); time.sleep(3)
+    sh("settings put system user_rotation 0; cmd uimode night no"); light_screen(False)
 
 
 def real_microphone_test():

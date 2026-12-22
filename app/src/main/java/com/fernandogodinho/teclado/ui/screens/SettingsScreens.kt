@@ -90,6 +90,7 @@ import com.fernandogodinho.teclado.ui.components.SwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -118,7 +119,10 @@ fun DictationSettingsScreen(onBack: () -> Unit) {
         SectionTitle("Estilo da revisão", first = true)
         SettingsGroup {
             PolishStyle.entries.forEach { style ->
-                RadioRow(style.label, style.description, selected = s.polishStyle == style) { repo.setPolishStyle(style) }
+                RadioRow(style.label, style.description, selected = s.polishStyle == style) {
+                    repo.setPolishStyle(style)
+                    app.appScope.launch { app.engines.prepareRevision(style) }
+                }
             }
         }
         StyleExample(s.polishStyle)

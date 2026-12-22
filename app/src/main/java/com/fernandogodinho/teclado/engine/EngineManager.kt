@@ -231,11 +231,27 @@ class EngineManager(
         scope.launch {
             runCatching { speech() }.onFailure { Log.w(TAG, "speech prewarm failed", it) }
         }
-        if (style != null) {
-            scope.launch {
-                runCatching { text()?.warmup(prompts.prefix(style)) }.onFailure { Log.w(TAG, "text prewarm failed", it) }
-            }
-        }
+        if (style != null) scope.launch { readInstructions(style) }
+    }
+
+    private suspend fun readInstructions(style: PolishStyle) {
+        val started = SystemClock.elapsedRealtime()
+        runCatching { text()?.warmup(prompts.prefix(style)) }
+            .onSuccess { timing("instructions ready ($it) in ${SystemClock.elapsedRealtime() - started} ms") }
+            .onFailure { Log.w(TAG, "text prewarm failed", it) }
+    }
+
+    /**
+     * The first reading of the instructions takes several seconds and is then kept on disk. Doing it
+     * right after the download, or when the user picks another style, spares the first dictation from that wait.
+     */
+    suspend fun prepareRevision(style: PolishStyle = settings.current.polishStyle) {
+        val s = settings.current
+        val spec = selectedTextModel(s) ?: return
+        // The companion is still on its way: it comes back here when it arrives.
+        if (style == PolishStyle.OFF || spec.companion?.let { !models.isInstalled(it) } == true) return
+        beginWork()
+        try { readInstructions(style) } finally { endWork() }
     }
 
     /**

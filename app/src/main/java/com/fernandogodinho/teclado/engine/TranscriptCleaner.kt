@@ -163,6 +163,10 @@ object TranscriptCleaner {
         "(?iu)^(?:texto revisado|texto corrigido|revis[ãa]o|vers[ãa]o revisada|aqui est[áa][^:\\n]*|segue[^:\\n]*|resposta|revised text|here is[^:\\n]*)\\s*:\\s*\\n?",
     )
 
+    /** The model sometimes slips into Spanish spelling ("Españas"): an "ñ" nobody dictated is an "nh". */
+    fun keepPortugueseSpelling(source: String, output: String): String =
+        if ('ñ' in output.lowercase() && 'ñ' !in source.lowercase()) output.replace("ñ", "nh").replace("Ñ", "Nh") else output
+
     /** Strips reasoning blocks, echoed tags and preambles from a (possibly partial) model output. */
     fun sanitizeModelOutput(raw: String): String {
         var t = raw.replace(thinkBlock, "")

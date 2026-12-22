@@ -13,7 +13,7 @@ O ditado ficou muito mais rápido e o teclado ganhou outra cara. Instala por cim
 
 **Revisão por IA**
 
-- As instruções da IA, que levavam meio minuto para carregar, ficam salvas e voltam na hora.
+- As instruções da IA, que levavam meio minuto para carregar, são preparadas logo depois do download, ficam salvas e voltam na hora.
 - O Gemma 4 ganhou um arquivo menor e melhor e um acelerador que adivinha as próximas palavras.
 - A IA não traduz mais o que foi ditado em inglês e não obedece mais a pedidos que façam parte do texto.
 - As ferramentas de IA mostram o texto enquanto ele é escrito, com botão para parar.

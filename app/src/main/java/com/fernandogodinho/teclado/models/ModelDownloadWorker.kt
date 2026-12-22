@@ -74,6 +74,10 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
             repo.markVerified(spec)
             repo.refresh()
             onInstalled(spec)
+            if (spec.kind != ModelKind.SPEECH) {
+                runCatching { setForeground(foregroundInfo(spec, spec.sizeBytes, spec.sizeBytes, verifying = true, preparing = true)) }
+                app.engines.prepareRevision()
+            }
             Result.success()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -178,7 +182,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun foregroundInfo(spec: ModelSpec, bytes: Long, total: Long, verifying: Boolean): ForegroundInfo {
+    private fun foregroundInfo(spec: ModelSpec, bytes: Long, total: Long, verifying: Boolean, preparing: Boolean = false): ForegroundInfo {
         val ctx = applicationContext
         val open = PendingIntent.getActivity(
             ctx, 0, Intent(ctx, MainActivity::class.java),
@@ -187,8 +191,8 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         val percent = if (total > 0) (bytes * 100 / total).toInt() else 0
         val notification: Notification = NotificationCompat.Builder(ctx, TecladoApp.CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle(if (verifying) "Verificando ${spec.name}" else "Baixando ${spec.name}")
-            .setContentText(if (verifying) "Conferindo a integridade do arquivo…" else "$percent% · ${formatBytes(bytes)} de ${formatBytes(total)}")
+            .setContentTitle(if (preparing) "Preparando a revisão" else if (verifying) "Verificando ${spec.name}" else "Baixando ${spec.name}")
+            .setContentText(if (preparing) "Só acontece uma vez." else if (verifying) "Conferindo a integridade do arquivo…" else "$percent% · ${formatBytes(bytes)} de ${formatBytes(total)}")
             .setProgress(100, percent, verifying)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

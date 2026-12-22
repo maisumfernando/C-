@@ -1,6 +1,7 @@
 package com.fernandogodinho.teclado.engine
 
 import android.util.Log
+import com.fernandogodinho.teclado.BuildConfig
 import com.fernandogodinho.teclado.core.PolishStyle
 import kotlinx.coroutines.CancellationException
 
@@ -55,7 +56,8 @@ class TextPolisher(private val engines: EngineManager) {
             Log.w(TAG, "generation failed", e)
             null
         }
-        val cleaned = output?.let { TranscriptCleaner.sanitizeModelOutput(it) }
+        if (BuildConfig.DEBUG) engine.stats()?.let { timing("revision read ${it.promptEvaluated} in ${it.promptMs.toLong()} ms, wrote ${it.outputTokens} in ${it.outputMs.toLong()} ms") }
+        val cleaned = output?.let { TranscriptCleaner.sanitizeModelOutput(it) }?.let { TranscriptCleaner.keepPortugueseSpelling(piece, it) }
         return if (cleaned != null && isPlausibleRewrite(piece, cleaned)) PolishResult(cleaned, usedModel = true) else fallback()
     }
 

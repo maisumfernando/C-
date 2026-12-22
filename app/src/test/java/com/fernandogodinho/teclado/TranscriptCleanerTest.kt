@@ -9,6 +9,12 @@ import org.junit.Test
 class TranscriptCleanerTest {
 
     @Test
+    fun spanishSpellingThatNobodyDictatedIsFixed() {
+        assertEquals("de Portugal e das Espanhas.", TranscriptCleaner.keepPortugueseSpelling("de portugal e das espanhas", "de Portugal e das Españas."))
+        assertEquals("El niño llegó.", TranscriptCleaner.keepPortugueseSpelling("el niño llegó", "El niño llegó."))
+    }
+
+    @Test
     fun removesWhisperHallucinations() {
         assertEquals("", TranscriptCleaner.cleanSegment(" Legendas pela comunidade Amara.org"))
         assertEquals("Vamos almoçar.", TranscriptCleaner.cleanSegment(" Vamos almoçar. Obrigado por assistir!"))

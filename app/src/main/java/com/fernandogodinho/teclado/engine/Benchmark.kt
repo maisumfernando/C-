@@ -296,7 +296,8 @@ object BenchmarkMath {
         "parakeet-v3-q4" to 1.2,
         "qwen3.5-0.8b-q8" to 0.85,
         "qwen3.5-2b-q4" to 2.0,
-        "gemma-4-e2b-q4" to 2.4,
+        "gemma-4-e2b-qat" to 1.8,
+        "gemma-4-e2b-q4" to 2.0,
         "qwen3.5-4b-q4" to 4.2,
     )
 

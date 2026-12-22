@@ -53,8 +53,8 @@ ritmo)
 final)
   # O que o app faz de verdade: regras exatas, instruções atuais, cópia + acelerador.
   C=bancada/casos-escritos.tsv
-  baixar ggml-org/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_0.gguf g4.gguf
-  baixar ggml-org/gemma-4-E2B-it-GGUF mtp-gemma-4-E2B-it-Q4_0.gguf mtp.gguf
+  baixar unsloth/gemma-4-E2B-it-qat-GGUF gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf g4.gguf
+  baixar unsloth/gemma-4-E2B-it-qat-GGUF mtp-gemma-4-E2B-it.gguf mtp.gguf
   "$B" llm m/g4.gguf m/mtp.gguf $T $P $C cache tudo
   "$B" llm m/g4.gguf m/mtp.gguf $T $P $C cache tudo quieto
   "$B" llm m/g4.gguf - $T $P $C cache semmtp quieto

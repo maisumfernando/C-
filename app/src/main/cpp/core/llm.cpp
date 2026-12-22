@@ -424,13 +424,15 @@ bool TextModel::generate(const std::vector<Message> & messages, const std::strin
     stats_.prompt_ms = ms_since(t_prompt);
 
     auto piece_of = [&](llama_token t) { return common_token_to_piece(ctx, t, false); };
+    const bool mtp = use_drafter && p.mtp;
+    p.mtp_state.clear();
+    // The companion model guesses better than copying (73% against 46% accepted when mixed), so
+    // copying from the source is only for models that have no companion.
     CopyDrafter copy;
-    if (use_copy && p.rollback && !source.empty()) {
+    if (use_copy && !mtp && p.rollback && !source.empty()) {
         // Tokenized as it appears in the prompt: right after a line break.
         copy.set_source(common_tokenize(vocab, source, false, false), piece_of);
     }
-    const bool mtp = use_drafter && p.mtp;
-    p.mtp_state.clear();
 
     const int64_t t_out = ggml_time_us();
     llama_token   last  = tokens.back();

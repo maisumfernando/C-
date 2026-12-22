@@ -443,8 +443,8 @@ fun AboutScreen(onBack: () -> Unit) {
         info = withContext(Dispatchers.Default) {
             runCatching {
                 NativeBridge.ensureInitialized(context)
-                NativeBridge.systemInfo()
-            }.getOrElse { "Indisponível: ${it.message}" }
+                NativeBridge.cpuPlan().let { "${it[0]} núcleos rápidos de ${it[1]} (${it[2]} linhas de execução)" }
+            }.getOrDefault("Indisponível")
         }
     }
     SettingsPage("Privacidade e sobre", onBack) {

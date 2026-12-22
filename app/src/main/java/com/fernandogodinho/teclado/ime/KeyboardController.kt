@@ -3,8 +3,10 @@ package com.fernandogodinho.teclado.ime
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
+import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -55,10 +57,10 @@ data class SmartChip(val label: String, val kind: SmartKind, val key: String, va
     override fun hashCode() = key.hashCode() * 31 + label.hashCode()
 }
 
-/** Text inserted by the last dictation, so the user can swap between polished and original. */
 /** A text revision applied by the AI, kept so it can be undone. */
 data class Revision(val original: String, val revised: String)
 
+/** Text inserted by the last dictation, so the user can swap between polished and original. */
 data class InsertedDictation(val polished: String, val raw: String, val inserted: String, val showingOriginal: Boolean)
 
 /** The result of an AI tool, shown for review before anything changes in the field. */
@@ -69,7 +71,12 @@ data class ToolResult(
     val replaceSelection: Boolean,
     val beforeLen: Int,
     val afterLen: Int,
+    /** The AI is still writing [output]. */
+    val writing: Boolean = false,
 )
+
+/** A dictation that finished when its field was no longer on screen, waiting to be inserted. */
+data class PendingDictation(val state: DictationUiState, val at: Long)
 
 /**
  * Keyboard state and all editing logic. The Compose UI only renders this state and forwards
@@ -127,6 +134,11 @@ class KeyboardController(
     var quickHolding by mutableStateOf(false)
         private set
     private var dismissedPaste: String? = null
+    /** Kept in memory only, for a while, until the user inserts or dismisses it. */
+    var pendingDictation by mutableStateOf<PendingDictation?>(null)
+        private set
+    /** The field the current dictation belongs to. */
+    private var dictationTarget: String? = null
     var lastRevision by mutableStateOf<Revision?>(null)
         private set
     private var revisionJob: Job? = null
@@ -152,17 +164,22 @@ class KeyboardController(
     private data class SwipeInsert(val inserted: String, val prefix: String, val options: List<String>)
     private var lastSwipe: SwipeInsert? = null
     private var editorInfo: EditorInfo? = null
-    private val ic: InputConnection? get() = service.currentInputConnection
+    /** Text around the cursor, remembered so that typing does not wait for the app. */
+    private val field = Field { service.currentInputConnection }
 
     private val settings get() = app.settings.current
 
     // Typing state
     private val word = StringBuilder()
-    private var cursorBelief = -1
     private var resyncJob: Job? = null
+    private var confirmJob: Job? = null
     private var suggestJob: Job? = null
     private var noticeJob: Job? = null
-    private var lastCorrection: Pair<String, String>? = null // original -> corrected
+    /** The last automatic correction: backspace right after it brings back what was typed. */
+    private data class Correction(val typed: String, val fixed: String, val tail: String)
+    private var lastCorrection: Correction? = null
+    /** Correction already worked out for the word being typed (computed with the suggestions). */
+    @Volatile private var readyCorrection: Pair<String, String?>? = null
     private var autoSpace = false
     private var lastSpaceAt = 0L
     private var lastShiftTapAt = 0L
@@ -217,7 +234,9 @@ class KeyboardController(
         shift = ShiftState.OFF
         lastCorrection = null
         autoSpace = false
-        cursorBelief = info.initialSelStart
+        val initial = if (privateField || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) null else info.getInitialTextBeforeCursor(256, 0)
+        field.start(info.initialSelStart, info.initialSelEnd, initial)
+        if (pendingDictation?.let { SystemClock.elapsedRealtime() - it.at > PENDING_MS } == true) pendingDictation = null
         if (dictation == null) lastDictation = null
         sensitiveWarned.clear()
         pendingSensitiveSnippet = null
@@ -238,6 +257,7 @@ class KeyboardController(
         }
         privateField = privateReason != PrivateReason.NONE
         clipboard.paused = privateField
+        field.remember = !privateField
         if (privateField) pasteChip = pasteChip?.takeIf { codeLikeField() }
     }
 
@@ -259,17 +279,18 @@ class KeyboardController(
 
     fun onFinishInput() {
         word.clear()
+        field.forget()
         suggestions = emptyList()
         resyncJob?.cancel()
     }
 
     fun onUpdateSelection(newSelStart: Int, newSelEnd: Int) {
-        if (newSelStart == newSelEnd && newSelStart == cursorBelief) return
-        cursorBelief = newSelStart
+        // Confirmations of our own edits, even when they arrive late, change nothing.
+        if (!field.onSelection(newSelStart, newSelEnd)) return
         resyncJob?.cancel()
         resyncJob = scope.launch {
             delay(45)
-            if (newSelStart != newSelEnd) {
+            if (field.hasSelection) {
                 word.clear()
                 publishSuggestions()
                 return@launch
@@ -279,10 +300,24 @@ class KeyboardController(
         }
     }
 
+    /** Some apps refuse or rewrite what is typed (length limits, phone masks): notice it and catch up. */
+    private fun watchEdit() {
+        confirmJob?.cancel()
+        confirmJob = scope.launch {
+            delay(320)
+            if (field.checkUnconfirmed()) resyncWord()
+        }
+    }
+
     fun onWindowHidden() {
-        // Without a visible keyboard there is no field to insert into: abandon the dictation.
-        if (dictation?.state?.value?.phase.let { it == DictationPhase.LISTENING || it == DictationPhase.STARTING }) {
-            cancelDictation()
+        val session = dictation
+        when (session?.state?.value?.phase) {
+            // Closing the keyboard (a call, the back gesture…) must not throw away what was said:
+            // the microphone stops and the text waits on the keyboard, one tap away.
+            DictationPhase.LISTENING, DictationPhase.STARTING -> if (session.mode == DictationMode.TEXT) session.finish() else cancelDictation()
+            DictationPhase.DONE -> if (session.mode == DictationMode.TEXT) keepForLater(session.state.value) else cancelDictation()
+            DictationPhase.ERROR -> cancelDictation()
+            else -> Unit
         }
         if (panel == Panel.EMOJI || panel == Panel.CLIPBOARD) panel = Panel.KEYBOARD
     }
@@ -322,188 +357,195 @@ class KeyboardController(
         if (shift != ShiftState.OFF && layoutMode == LayoutMode.LETTERS) text.uppercase() else text
 
     private fun commitCharacter(raw: String) {
-        val ic = ic ?: return
+        if (!field.connected) return
         val text = if (shift != ShiftState.OFF && layoutMode == LayoutMode.LETTERS) raw.uppercase() else raw
-        val isWordChar = text.length == 1 && (text[0].isLetterOrDigit() || text[0] == '\'' || text[0] == '-')
-
-        if (!isWordChar && text.length == 1 && text[0] in SMART_PUNCTUATION && autoSpace) {
-            // "palavra |" + "," -> "palavra, |"
-            ic.beginBatchEdit()
-            if (ic.getTextBeforeCursor(1, 0)?.toString() == " ") {
-                ic.deleteSurroundingText(1, 0)
-                cursorBelief -= 1
+        val single = text.singleOrNull()
+        val isWordChar = single != null && (single.isLetterOrDigit() || single == '\'' || single == '-')
+        var correction: Correction? = null
+        when {
+            isWordChar -> {
+                field.commit(text)
+                word.append(text)
+                autoSpace = false
             }
-            ic.commitText("$text ", 1)
-            ic.endBatchEdit()
-            cursorBelief += 2
-            word.clear()
-            autoSpace = true
-        } else {
-            ic.commitText(text, 1)
-            cursorBelief += text.length
-            if (isWordChar) word.append(text) else word.clear()
-            autoSpace = false
+            // "palavra |" + "," -> "palavra, |"
+            autoSpace && single != null && single in SMART_PUNCTUATION && field.before(1) == " " -> {
+                field.edit(1, "$text ")
+                word.clear()
+            }
+            else -> {
+                val typed = word.toString()
+                val fixed = if (single != null && single in ENDS_WORD) correctionFor(typed) else null
+                if (fixed != null) {
+                    field.edit(typed.length, fixed + text)
+                    correction = Correction(typed, fixed, text)
+                } else {
+                    field.commit(text)
+                }
+                word.clear()
+                autoSpace = false
+            }
         }
-        lastCorrection = null
+        lastCorrection = correction
         if (shift == ShiftState.ON) shift = ShiftState.OFF
         if (!isWordChar) updateAutoCaps()
         publishSuggestions()
+        watchEdit()
+    }
+
+    /** The automatic correction for a finished word, or null when it should be left as typed. */
+    private fun correctionFor(typed: String): String? {
+        if (typed.isEmpty() || layoutMode != LayoutMode.LETTERS || !autoCorrectAllowed() || typed.any { it.isDigit() }) return null
+        // Parts of addresses, handles and file names are not words: "@fulano", "exemplo.com".
+        field.before(typed.length + 1)?.takeIf { it.length > typed.length }?.first()?.let { if (it in "@#./_\\:") return null }
+        val ready = readyCorrection
+        val fixed = if (ready != null && ready.first == typed) ready.second else dictionary?.autoCorrection(typed)?.let { matchCase(it, typed) }
+        return fixed?.takeIf { it != typed }
     }
 
     private fun commitRaw(text: String) {
-        val ic = ic ?: return
+        if (!field.connected) return
         checkSensitive(text)
-        ic.commitText(text, 1)
-        cursorBelief += text.length
+        field.commit(text)
         word.clear()
         autoSpace = false
         lastCorrection = null
         publishSuggestions()
         updateAutoCaps()
+        watchEdit()
     }
 
     private fun onSpace() {
-        val ic = ic ?: return
+        if (!field.connected) return
         val now = SystemClock.uptimeMillis()
         val typed = word.toString()
+        val quickSecond = now - lastSpaceAt < 450
+        lastSpaceAt = now
 
-        if (settings.doubleSpacePeriod && now - lastSpaceAt < 450 && typed.isEmpty() && fieldKind == FieldKind.TEXT) {
-            val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        if (settings.doubleSpacePeriod && quickSecond && typed.isEmpty() && fieldKind == FieldKind.TEXT) {
+            val before = field.before(2).orEmpty()
             if (before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
-                ic.beginBatchEdit()
-                ic.deleteSurroundingText(1, 0)
-                ic.commitText(". ", 1)
-                ic.endBatchEdit()
-                cursorBelief += 1
+                field.edit(1, ". ")
                 lastSpaceAt = 0
                 autoSpace = true
                 updateAutoCaps()
+                publishSuggestions()
+                watchEdit()
                 return
             }
         }
-        lastSpaceAt = now
-
-        val correction = if (autoCorrectAllowed() && layoutMode == LayoutMode.LETTERS && typed.isNotEmpty()) {
-            dictionary?.autoCorrection(typed)?.let { matchCase(it, typed) }?.takeIf { it != typed }
-        } else {
-            null
+        // The space after a suggestion or a swiped word is already there.
+        if (autoSpace && typed.isEmpty() && field.before(1) == " ") {
+            autoSpace = false
+            return
         }
-        if (correction != null) {
-            ic.beginBatchEdit()
-            ic.deleteSurroundingText(typed.length, 0)
-            ic.commitText("$correction ", 1)
-            ic.endBatchEdit()
-            cursorBelief += correction.length - typed.length + 1
-            lastCorrection = typed to correction
+
+        val fixed = correctionFor(typed)
+        if (fixed != null) {
+            field.edit(typed.length, "$fixed ")
+            lastCorrection = Correction(typed, fixed, " ")
         } else {
-            ic.commitText(" ", 1)
-            cursorBelief += 1
+            field.commit(" ")
             lastCorrection = null
         }
         word.clear()
         autoSpace = false
-        if (layoutMode != LayoutMode.LETTERS && layoutMode != LayoutMode.NUMBERS && layoutMode != LayoutMode.PHONE) {
-            layoutMode = LayoutMode.LETTERS
-        }
-        checkSensitive(ic.getTextBeforeCursor(40, 0)?.toString().orEmpty())
+        if (layoutMode == LayoutMode.SYMBOLS || layoutMode == LayoutMode.MORE_SYMBOLS) layoutMode = LayoutMode.LETTERS
+        checkSensitive(field.before(40).orEmpty())
         publishSuggestions()
         updateAutoCaps()
+        watchEdit()
     }
 
     fun onBackspace(repeat: Boolean) {
-        val ic = ic ?: return
+        if (!field.connected) return
         if (!repeat) backspaceRepeats = 0 else backspaceRepeats++
 
         // Right after a swipe, backspace removes the whole word (as on the big keyboards).
         lastSwipe?.let { ls ->
             lastSwipe = null
-            if (!repeat && ic.getTextBeforeCursor(ls.inserted.length, 0)?.toString() == ls.inserted) {
-                ic.deleteSurroundingText(ls.inserted.length, 0)
-                cursorBelief -= ls.inserted.length
+            if (!repeat && field.before(ls.inserted.length) == ls.inserted) {
                 autoSpace = false
-                word.clear()
-                publishSuggestions()
-                updateAutoCaps()
+                deleteAndRefresh(ls.inserted.length)
                 return
             }
         }
-
-        lastCorrection?.let { (original, corrected) ->
+        lastCorrection?.let { c ->
             lastCorrection = null
-            val before = ic.getTextBeforeCursor(corrected.length + 1, 0)?.toString()
-            if (before == "$corrected ") {
-                ic.beginBatchEdit()
-                ic.deleteSurroundingText(corrected.length + 1, 0)
-                ic.commitText(original, 1)
-                ic.endBatchEdit()
-                cursorBelief += original.length - corrected.length - 1
-                word.clear().append(original)
-                learn(original) // the user rejected the correction: remember the word
+            val written = c.fixed + c.tail
+            if (field.before(written.length) == written) {
+                // "não " goes back to "nao", "não." to "nao.".
+                val back = if (c.tail == " ") c.typed else c.typed + c.tail
+                field.edit(written.length, back)
+                word.clear()
+                if (c.tail == " ") word.append(c.typed)
+                learn(c.typed) // the user rejected the correction: remember the word
                 publishSuggestions()
+                watchEdit()
                 return
             }
         }
         autoSpace = false
 
-        val selected = ic.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) {
-            ic.commitText("", 1)
-            word.clear()
+        if (field.hasSelection || field.cursor < 0 && field.selected().isNotEmpty()) {
+            field.commit("")
             resyncWord()
+            updateAutoCaps()
             return
         }
-
+        val before = field.before(64)
+        if (before.isNullOrEmpty()) {
+            // Nothing to delete in our view: let the app handle it (e.g. deleting a contact chip).
+            field.outside { sendKey(it, KeyEvent.KEYCODE_DEL) }
+            return
+        }
         // Long presses accelerate to deleting whole words.
-        if (backspaceRepeats > 18) {
-            val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
-            if (before.isNotEmpty()) {
-                val trimmed = before.trimEnd()
-                val start = trimmed.lastIndexOfAny(charArrayOf(' ', '\n')).let { if (it < 0) 0 else it + 1 }
-                val count = (before.length - start).coerceAtLeast(1)
-                ic.deleteSurroundingText(count, 0)
-                cursorBelief -= count
-                word.clear()
-                resyncWord()
-                return
-            }
-        }
+        deleteAndRefresh(if (backspaceRepeats > 18) lastWordLength(before) else lastGraphemeLength(before))
+    }
 
-        val before = ic.getTextBeforeCursor(16, 0)?.toString()
-        if (before == null) {
-            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
-            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
-            return
-        }
-        if (before.isEmpty()) {
-            // Nothing to delete in our view: let the app handle it (e.g. deleting a chip).
-            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
-            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
-            return
-        }
-        val count = lastGraphemeLength(before)
-        ic.deleteSurroundingText(count, 0)
-        cursorBelief -= count
-        if (word.isNotEmpty()) {
-            word.setLength((word.length - count).coerceAtLeast(0))
-            publishSuggestions()
+    private fun deleteAndRefresh(count: Int) {
+        field.delete(count)
+        if (word.length >= count) {
+            word.setLength(word.length - count)
+            if (word.isEmpty()) resyncWord() else publishSuggestions()
         } else {
             resyncWord()
         }
         updateAutoCaps()
+        watchEdit()
+    }
+
+    /** The last word and the spaces after it. */
+    private fun lastWordLength(before: String): Int {
+        val start = before.trimEnd().lastIndexOfAny(charArrayOf(' ', '\n')) + 1
+        return (before.length - start).coerceAtLeast(1)
+    }
+
+    private fun sendKey(ic: InputConnection, code: Int, meta: Int = 0) {
+        val t = SystemClock.uptimeMillis()
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0, meta))
     }
 
     private fun onEnter() {
-        val ic = ic ?: return
-        val info = editorInfo
-        word.clear()
-        autoSpace = false
+        if (!field.connected) return
+        val action = editorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         lastCorrection = null
-        val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
+        autoSpace = false
         if (enterKind != EnterKind.NEWLINE && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
-            ic.performEditorAction(action)
+            word.clear()
+            field.outside { it.performEditorAction(action) }
         } else {
-            ic.commitText("\n", 1)
-            cursorBelief += 1
+            val typed = word.toString()
+            val fixed = correctionFor(typed)
+            if (fixed != null) {
+                field.edit(typed.length, fixed + "\n")
+                lastCorrection = Correction(typed, fixed, "\n")
+            } else {
+                field.commit("\n")
+            }
+            word.clear()
+            watchEdit()
         }
         publishSuggestions()
         updateAutoCaps()
@@ -524,13 +566,13 @@ class KeyboardController(
      * pressed at the edge would make the app move the focus to another field.
      */
     fun moveCursor(chars: Int) {
-        val ic = ic ?: return
         if (chars == 0) return
-        val room = if (chars < 0) ic.getTextBeforeCursor(-chars, 0)?.length else ic.getTextAfterCursor(chars, 0)?.length
-        val steps = minOf(kotlin.math.abs(chars), room ?: kotlin.math.abs(chars))
+        val wanted = kotlin.math.abs(chars)
+        val room = if (chars < 0) field.before(wanted)?.length ?: wanted else field.after(wanted).length
+        val steps = minOf(wanted, room)
         if (steps == 0) return
         val code = if (chars < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-        repeat(steps) { sendArrow(ic, code) }
+        field.outside { ic -> repeat(steps) { sendArrow(ic, code) } }
         lastCorrection = null
         autoSpace = false
     }
@@ -541,13 +583,12 @@ class KeyboardController(
 
     /** Moves the cursor [lines] lines up (negative) or down, only in multi-line fields. */
     fun moveCursorLines(lines: Int) {
-        val ic = ic ?: return
         if (lines == 0 || !multiLineField) return
         repeat(kotlin.math.abs(lines)) {
             // At the very start/end an arrow would move the focus out of the field instead.
-            val edge = if (lines < 0) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0)
+            val edge = if (lines < 0) field.before(1) else field.after(1)
             if (edge.isNullOrEmpty()) return@repeat
-            sendArrow(ic, if (lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
+            field.outside { sendArrow(it, if (lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN) }
         }
         lastCorrection = null
         autoSpace = false
@@ -555,10 +596,7 @@ class KeyboardController(
 
     private fun sendArrow(ic: InputConnection, code: Int) {
         // With the second finger down, Shift+arrow extends the selection (like a hardware keyboard).
-        val meta = if (trackpadSelecting) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
-        val t = SystemClock.uptimeMillis()
-        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0, meta))
-        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0, meta))
+        sendKey(ic, code, if (trackpadSelecting) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0)
     }
 
     /** A second finger on the trackpad starts (or stops) selecting text. */
@@ -604,33 +642,30 @@ class KeyboardController(
     // ---------------------------------------------------------------------------------------
 
     fun pickSuggestion(s: Suggestion) {
-        val ic = ic ?: return
+        if (!field.connected) return
         lastSwipe?.let { ls ->
-            if (s.text in ls.options && ic.getTextBeforeCursor(ls.inserted.length, 0)?.toString() == ls.inserted) {
+            if (s.text in ls.options && field.before(ls.inserted.length) == ls.inserted) {
                 val replacement = ls.prefix + s.text + " "
-                ic.beginBatchEdit()
-                ic.deleteSurroundingText(ls.inserted.length, 0)
-                ic.commitText(replacement, 1)
-                ic.endBatchEdit()
-                cursorBelief += replacement.length - ls.inserted.length
-                lastSwipe = ls.copy(inserted = replacement, options = listOf(s.text) + (ls.options - s.text))
-                suggestions = swipeAlternatives(lastSwipe!!)
+                field.edit(ls.inserted.length, replacement)
+                val swapped = ls.copy(inserted = replacement, options = listOf(s.text) + (ls.options - s.text))
+                lastSwipe = swapped
+                autoSpace = true
+                suggestions = swipeAlternatives(swapped)
                 return
             }
         }
-        val typed = word.toString()
-        ic.beginBatchEdit()
-        if (typed.isNotEmpty()) ic.deleteSurroundingText(typed.length, 0)
-        ic.commitText(s.text + " ", 1)
-        ic.endBatchEdit()
-        cursorBelief += s.text.length - typed.length + 1
+        // Addresses have no spaces.
+        val space = if (fieldKind == FieldKind.EMAIL || fieldKind == FieldKind.URL) "" else " "
+        field.edit(word.length, s.text + space)
         if (s.verbatim && dictionary?.isWord(s.text) != true) learn(s.text)
         word.clear()
-        autoSpace = true
+        if (space.isEmpty()) word.append(s.text)
+        autoSpace = space.isNotEmpty()
         lastCorrection = null
         if (shift == ShiftState.ON) shift = ShiftState.OFF
         publishSuggestions()
         updateAutoCaps()
+        watchEdit()
     }
 
     /** Remembers a word typed by the user, never in private fields and never digits-only tokens. */
@@ -644,8 +679,7 @@ class KeyboardController(
         refreshSmartChips()
         suggestJob?.cancel()
         lastSwipe?.let { ls ->
-            val before = ic?.getTextBeforeCursor(ls.inserted.length, 0)?.toString()
-            if (word.isEmpty() && before == ls.inserted) {
+            if (word.isEmpty() && field.before(ls.inserted.length) == ls.inserted) {
                 suggestions = swipeAlternatives(ls)
                 return
             }
@@ -654,7 +688,7 @@ class KeyboardController(
         val typed = word.toString()
         if (typed.isNotEmpty()) pasteChip = null
         if (typed.isEmpty() || !settings.suggestions || secureField || layoutMode != LayoutMode.LETTERS) {
-            suggestions = emptyList()
+            if (suggestions.isNotEmpty()) suggestions = emptyList()
             return
         }
         val dict = dictionary ?: run {
@@ -665,6 +699,7 @@ class KeyboardController(
         suggestJob = scope.launch {
             val result = withContext(Dispatchers.Default) {
                 val correction = if (auto) dict.autoCorrection(typed)?.let { matchCase(it, typed) } else null
+                if (auto) readyCorrection = typed to correction
                 val candidates = dict.candidates(typed, 4).map { matchCase(it.word, typed) }
                 buildSuggestions(typed, correction, candidates)
             }
@@ -700,7 +735,7 @@ class KeyboardController(
     // ---------------------------------------------------------------------------------------
 
     private fun resyncWord() {
-        val before = ic?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        val before = field.before(48).orEmpty()
         word.clear()
         var i = before.length
         while (i > 0) {
@@ -714,7 +749,6 @@ class KeyboardController(
     fun updateAutoCaps() {
         if (!settings.autoCapitalize || layoutMode != LayoutMode.LETTERS || shift == ShiftState.LOCKED) return
         val info = editorInfo ?: return
-        val ic = ic ?: return
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         if (cls != InputType.TYPE_CLASS_TEXT || fieldKind != FieldKind.TEXT) {
             if (shift == ShiftState.ON) shift = ShiftState.OFF
@@ -722,11 +756,11 @@ class KeyboardController(
         }
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         val searchLike = enterKind == EnterKind.SEARCH || enterKind == EnterKind.GO
+        val before = field.before(64) ?: return
         val wantsCaps = if (variation in SENTENCE_VARIATIONS && !searchLike) {
-            val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
             sentenceStart(before)
         } else {
-            ic.getCursorCapsMode(info.inputType) != 0
+            TextUtils.getCapsMode(before, before.length, info.inputType) != 0
         }
         shift = if (wantsCaps) ShiftState.ON else ShiftState.OFF
     }
@@ -741,11 +775,12 @@ class KeyboardController(
         return false
     }
 
+private val graphemes = BreakIterator.getCharacterInstance()
+
     private fun lastGraphemeLength(text: String): Int {
-        val it = BreakIterator.getCharacterInstance()
-        it.setText(text)
-        val end = it.last()
-        val start = it.previous()
+        graphemes.setText(text)
+        val end = graphemes.last()
+        val start = graphemes.previous()
         return if (start == BreakIterator.DONE) 1 else (end - start).coerceAtLeast(1)
     }
 
@@ -806,35 +841,21 @@ class KeyboardController(
 
     /** Short description of what the tools will change, for the panel header. */
     fun toolTarget(): String {
-        val selected = ic?.getSelectedText(0)?.toString()
-        return if (!selected.isNullOrBlank()) "Trecho selecionado · ${selected.length} caracteres" else "Todo o texto do campo"
+        val selected = if (field.hasSelection || field.cursor < 0) field.selected() else ""
+        return if (selected.isNotBlank()) "Trecho selecionado · ${selected.length} caracteres" else "Todo o texto do campo"
     }
 
     fun reviseText() = runTool(WritingTool.REVISE)
 
     /** Applies [tool] (or a spoken [instruction]) to the selection or the whole field. */
     fun runTool(tool: WritingTool, instruction: String? = null) {
-        val ic = ic ?: return
         panel = Panel.KEYBOARD
-        if (secureField) return
-        val selected = ic.getSelectedText(0)?.toString()
-        val target: String
-        val replaceSelection: Boolean
-        val beforeLen: Int
-        val afterLen: Int
-        if (!selected.isNullOrBlank()) {
-            target = selected
-            replaceSelection = true
-            beforeLen = 0
-            afterLen = 0
-        } else {
-            val before = ic.getTextBeforeCursor(MAX_REVISION_CHARS, 0)?.toString().orEmpty()
-            val after = ic.getTextAfterCursor(MAX_REVISION_CHARS, 0)?.toString().orEmpty()
-            target = before + after
-            replaceSelection = false
-            beforeLen = before.length
-            afterLen = after.length
-        }
+        if (!field.connected || secureField) return
+        val selected = field.selected()
+        val replaceSelection = selected.isNotBlank()
+        val before = if (replaceSelection) "" else field.before(MAX_REVISION_CHARS).orEmpty()
+        val after = if (replaceSelection) "" else field.after(MAX_REVISION_CHARS)
+        val target = if (replaceSelection) selected else before + after
         val copied = if (tool.usesCopiedMessage) clipboard.recent()?.text?.takeIf { it.isNotBlank() } else null
         if (tool.usesCopiedMessage && copied == null) {
             showNotice("Copie primeiro a mensagem recebida (toque e segure nela e escolha Copiar)")
@@ -853,82 +874,86 @@ class KeyboardController(
         revisingLabel = tool.progressLabel
         lastRevision = null
         revisionJob?.cancel()
+        // The preview opens right away and fills in as the AI writes. Nothing changes in the field
+        // until the user decides.
+        toolResult = ToolResult(tool, target, "", replaceSelection, before.length, after.length, writing = true)
+        panel = Panel.PREVIEW
         revisionJob = scope.launch {
+            val show: (String) -> Unit = { partial -> toolResult?.let { if (it.writing) toolResult = it.copy(output = partial) } }
             val result = withContext(Dispatchers.Default) {
-                runCatching {
-                    app.engines.touch()
+                app.engines.beginWork()
+                try {
                     if (tool == WritingTool.REVISE) {
-                        TextPolisher(app.engines).polish(target, style, settings.vocabulary) { }.takeIf { it.usedModel }?.text
+                        TextPolisher(app.engines).polish(target, style, settings.vocabulary, show).takeIf { it.usedModel || it.text != target }?.text
                     } else {
-                        TextTools(app.engines).apply(tool, target, instruction, copied)
+                        TextTools(app.engines).apply(tool, target, instruction, copied, show)
                     }
-                }.getOrNull()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    app.engines.endWork()
+                }
             }
             revising = false
             if (result.isNullOrBlank()) {
-                showNotice("Não foi possível concluir agora. Tente de novo.")
+                closeToolResult()
+                showNotice(if (tool == WritingTool.REVISE) "O texto já está certo" else "Não foi possível concluir agora. Tente de novo.")
                 return@launch
             }
-            // Nothing changes in the field until the user decides (preview first).
-            toolResult = ToolResult(tool, target, result, replaceSelection, beforeLen, afterLen)
-            panel = Panel.PREVIEW
+            toolResult = toolResult?.copy(output = result, writing = false)
         }
     }
 
     /** Replaces the original text with the tool's output (after checking it did not change). */
     fun applyToolResult() {
-        val r = toolResult ?: return
-        val conn = ic ?: return
-        conn.beginBatchEdit()
-        if (r.replaceSelection) {
-            if (conn.getSelectedText(0)?.toString() != r.original) {
-                conn.endBatchEdit()
-                showNotice("O texto mudou enquanto a IA trabalhava")
-                return
-            }
-            conn.commitText(r.output, 1)
+        val r = toolResult?.takeIf { !it.writing } ?: return
+        val same = if (r.replaceSelection) {
+            field.selected() == r.original
         } else {
-            val nowBefore = conn.getTextBeforeCursor(MAX_REVISION_CHARS, 0)?.toString().orEmpty()
-            val nowAfter = conn.getTextAfterCursor(MAX_REVISION_CHARS, 0)?.toString().orEmpty()
-            if (nowBefore.length != r.beforeLen || nowAfter.length != r.afterLen || nowBefore + nowAfter != r.original) {
-                conn.endBatchEdit()
-                showNotice("O texto mudou enquanto a IA trabalhava")
-                return
-            }
-            conn.deleteSurroundingText(r.beforeLen, r.afterLen)
-            conn.commitText(r.output, 1)
+            val before = field.before(MAX_REVISION_CHARS).orEmpty()
+            before.length == r.beforeLen && before + field.after(MAX_REVISION_CHARS) == r.original
         }
-        conn.endBatchEdit()
-        lastRevision = Revision(r.original, r.output)
+        if (!same) {
+            showNotice("O texto mudou enquanto a IA trabalhava")
+            return
+        }
+        field.outside { conn ->
+            conn.beginBatchEdit()
+            if (!r.replaceSelection) conn.deleteSurroundingText(r.beforeLen, r.afterLen)
+            conn.commitText(r.output, 1)
+            conn.endBatchEdit()
+        }
         closeToolResult()
+        lastRevision = Revision(r.original, r.output)
     }
 
     /** Inserts the output after the text (keeps the original). */
     fun insertToolResult() {
-        val r = toolResult ?: return
-        val conn = ic ?: return
+        val r = toolResult?.takeIf { !it.writing } ?: return
         if (!r.replaceSelection && r.afterLen > 0) {
             // Move to the end of the field first so the original stays intact.
-            val after = conn.getTextAfterCursor(MAX_REVISION_CHARS, 0)?.length ?: 0
-            if (after > 0) moveCursor(after)
+            moveCursor(field.after(MAX_REVISION_CHARS).length)
         } else if (r.replaceSelection) {
-            val end = (conn.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.selectionEnd) ?: -1
-            if (end >= 0) conn.setSelection(end, end)
+            field.outside { conn ->
+                val end = conn.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.let { it.startOffset + it.selectionEnd } ?: -1
+                if (end >= 0) conn.setSelection(end, end)
+            }
         }
-        val before = conn.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        val before = field.before(2).orEmpty()
         val sep = when {
-            before.isEmpty() -> ""
-            before.endsWith("\n\n") -> ""
+            before.isEmpty() || before.endsWith("\n\n") -> ""
             before.endsWith("\n") -> "\n"
             else -> "\n\n"
         }
-        conn.commitText(sep + r.output, 1)
+        field.commit(sep + r.output)
         closeToolResult()
     }
 
     /** Puts the output on the clipboard. */
     fun copyToolResult() {
-        val r = toolResult ?: return
+        val r = toolResult?.takeIf { !it.writing } ?: return
         val cm = service.getSystemService(android.content.ClipboardManager::class.java) ?: return
         cm.setPrimaryClip(android.content.ClipData.newPlainText(r.tool.label, r.output))
         showNotice("Copiado")
@@ -938,9 +963,8 @@ class KeyboardController(
     /** Replaces the selected word with one of the synonyms. */
     fun replaceWith(text: String) {
         val r = toolResult ?: return
-        val conn = ic ?: return
-        if (r.replaceSelection && conn.getSelectedText(0)?.toString() == r.original) {
-            conn.commitText(text, 1)
+        if (r.replaceSelection && field.selected() == r.original) {
+            field.commit(text)
         } else {
             showNotice("Selecione de novo a palavra a substituir")
         }
@@ -950,8 +974,8 @@ class KeyboardController(
     fun closeToolResult() {
         toolResult = null
         panel = Panel.KEYBOARD
-        word.clear()
-        publishSuggestions()
+        resyncWord()
+        updateAutoCaps()
     }
 
     /** Dictate an instruction ("transforme em um e-mail para o meu chefe") for the selected text. */
@@ -962,21 +986,19 @@ class KeyboardController(
     fun cancelRevision() {
         revisionJob?.cancel()
         revising = false
+        if (toolResult?.writing == true) closeToolResult()
     }
 
     fun undoRevision() {
         val rev = lastRevision ?: return
-        val conn = ic ?: return
         lastRevision = null
-        val before = conn.getTextBeforeCursor(rev.revised.length, 0)?.toString()
-        if (before != rev.revised) {
+        if (field.before(rev.revised.length) != rev.revised) {
             showNotice("O texto foi alterado; não é possível desfazer")
             return
         }
-        conn.beginBatchEdit()
-        conn.deleteSurroundingText(rev.revised.length, 0)
-        conn.commitText(rev.original, 1)
-        conn.endBatchEdit()
+        field.edit(rev.revised.length, rev.original)
+        resyncWord()
+        updateAutoCaps()
     }
 
     fun dismissRevision() {
@@ -1012,18 +1034,11 @@ class KeyboardController(
 
     /** Deletes the word before the cursor (backspace swipe). */
     fun deleteWordBefore() {
-        val ic = ic ?: return
-        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        val before = field.before(64).orEmpty()
         if (before.isEmpty()) return
-        val trimmed = before.trimEnd()
-        val start = trimmed.lastIndexOfAny(charArrayOf(' ', '\n')).let { if (it < 0) 0 else it + 1 }
-        val count = (before.length - start).coerceAtLeast(1)
-        ic.deleteSurroundingText(count, 0)
-        cursorBelief -= count
-        word.clear()
         lastCorrection = null
-        resyncWord()
-        updateAutoCaps()
+        autoSpace = false
+        deleteAndRefresh(lastWordLength(before))
     }
 
     fun toggleOneHanded() {
@@ -1109,6 +1124,8 @@ class KeyboardController(
         )
         lastDictation = null
         pasteChip = null
+        pendingDictation = null
+        dictationTarget = fieldKey()
         quickDictation = quick
         quickHolding = quick
         dictation = session
@@ -1138,30 +1155,49 @@ class KeyboardController(
 
     fun cancelDictation() {
         dictation?.cancel()
+        endDictation()
+        updateAutoCaps()
+    }
+
+    private fun endDictation() {
         dictation = null
         quickDictation = false
         quickHolding = false
         panel = Panel.KEYBOARD
-        updateAutoCaps()
+    }
+
+    private fun fieldKey(): String? = editorInfo?.let { "${it.packageName}/${it.fieldId}/${it.inputType}" }
+
+    /** True while the field where the dictation started is still the one on screen. */
+    private fun atDictationTarget(): Boolean = service.isInputViewShown && field.connected && fieldKey() == dictationTarget
+
+    private fun keepForLater(state: DictationUiState) {
+        endDictation()
+        pendingDictation = PendingDictation(state, SystemClock.elapsedRealtime())
+    }
+
+    /** Inserts, where the cursor is now, a dictation that finished while its field was away. */
+    fun insertPendingDictation() {
+        val p = pendingDictation ?: return
+        pendingDictation = null
+        insertDictation(p.state)
+    }
+
+    fun dismissPendingDictation() {
+        pendingDictation = null
     }
 
     private fun onDictationFinished(state: DictationUiState) {
         val session = dictation ?: return
         val text = state.finalText.trim()
         if (text.isEmpty()) {
-            dictation = null
-            quickDictation = false
-            quickHolding = false
-            panel = Panel.KEYBOARD
+            endDictation()
             showNotice("Não ouvi nada. Tente falar mais perto do microfone.")
             return
         }
         when {
             session.mode == DictationMode.INSTRUCTION -> {
-                dictation = null
-                quickDictation = false
-                quickHolding = false
-                panel = Panel.KEYBOARD
+                endDictation()
                 // "Me lembre amanhã às 8h de ligar para o banco": a reminder, not a text edit.
                 val reminder = com.fernandogodinho.teclado.ime.smart.Reminders.parse(text)
                 if (reminder != null) {
@@ -1170,6 +1206,8 @@ class KeyboardController(
                     runTool(WritingTool.CUSTOM, instruction = text)
                 }
             }
+            // The user went somewhere else meanwhile: never write into a field they did not choose.
+            !atDictationTarget() -> if (session.mode == DictationMode.TEXT) keepForLater(state) else endDictation()
             // Passwords are always confirmed on screen (masked) before they go into the field.
             session.mode == DictationMode.SECRET || fieldKind == FieldKind.PASSWORD -> panel = Panel.DICTATION
             session.mode != DictationMode.TEXT || settings.autoInsert -> insertDictation(state)
@@ -1179,20 +1217,19 @@ class KeyboardController(
 
     /** Inserts the dictated text at the cursor with sensible spacing and capitalisation. */
     fun insertDictation(state: DictationUiState, original: Boolean = false) {
-        val ic = ic
         val mode = state.mode
         val polished = state.finalText.trim()
         val raw = state.transcript.trim().ifEmpty { polished }
         val text = if (original) raw else polished
-        dictation = null
-        quickDictation = false
-        quickHolding = false
-        panel = Panel.KEYBOARD
-        if (ic == null || text.isEmpty()) return
-        val inserted = if (mode == DictationMode.TEXT) adaptToContext(ic, text) else text
+        endDictation()
+        if (text.isEmpty()) return
+        if (!field.connected) {
+            if (mode == DictationMode.TEXT) keepForLater(state)
+            return
+        }
+        val inserted = if (mode == DictationMode.TEXT) adaptToContext(text) else text
         if (mode == DictationMode.TEXT) checkSensitive(inserted)
-        ic.commitText(inserted, 1)
-        cursorBelief += inserted.length
+        field.commit(inserted)
         // Codes and passwords leave no trace: no "original" toggle is kept for them.
         lastDictation = if (mode == DictationMode.TEXT) InsertedDictation(polished, raw, inserted, showingOriginal = original) else null
         word.clear()
@@ -1200,40 +1237,32 @@ class KeyboardController(
         lastCorrection = null
         publishSuggestions()
         updateAutoCaps()
+        watchEdit()
     }
 
     /** Swaps the inserted dictation between the polished and the original transcript. */
     fun toggleDictationVersion() {
         val last = lastDictation ?: return
-        val ic = ic ?: return
-        val before = ic.getTextBeforeCursor(last.inserted.length, 0)?.toString()
-        if (before != last.inserted) {
+        if (field.before(last.inserted.length) != last.inserted) {
             showNotice("O texto foi alterado; não é possível trocar a versão")
             lastDictation = null
             return
         }
         val target = if (last.showingOriginal) last.polished else last.raw
-        val replacement = adaptToContext(ic, target, ignoreChars = last.inserted.length)
-        ic.beginBatchEdit()
-        ic.deleteSurroundingText(last.inserted.length, 0)
-        ic.commitText(replacement, 1)
-        ic.endBatchEdit()
-        cursorBelief += replacement.length - last.inserted.length
+        val replacement = adaptToContext(target, ignoreChars = last.inserted.length)
+        field.edit(last.inserted.length, replacement)
         lastDictation = last.copy(inserted = replacement, showingOriginal = !last.showingOriginal)
     }
 
     /** Removes the text inserted by the last dictation. */
     fun undoDictation() {
         val last = lastDictation ?: return
-        val ic = ic ?: return
         lastDictation = null
-        val before = ic.getTextBeforeCursor(last.inserted.length, 0)?.toString()
-        if (before != last.inserted) {
+        if (field.before(last.inserted.length) != last.inserted) {
             showNotice("O texto foi alterado; não é possível desfazer")
             return
         }
-        ic.deleteSurroundingText(last.inserted.length, 0)
-        cursorBelief -= last.inserted.length
+        field.delete(last.inserted.length)
         resyncWord()
         updateAutoCaps()
     }
@@ -1242,8 +1271,9 @@ class KeyboardController(
         lastDictation = null
     }
 
-    private fun adaptToContext(ic: InputConnection, text: String, ignoreChars: Int = 0): String {
-        val before = ic.getTextBeforeCursor(ignoreChars + 2, 0)?.toString()?.dropLast(ignoreChars).orEmpty()
+    /** Fits a dictated text into what is already written: spaces, and no capital in mid-sentence. */
+    private fun adaptToContext(text: String, ignoreChars: Int = 0): String {
+        val before = field.before(ignoreChars + 2)?.dropLast(ignoreChars).orEmpty()
         val last = before.lastOrNull()
         var t = text
         // Mid-sentence insertion: continue the sentence instead of starting a new one.
@@ -1255,9 +1285,11 @@ class KeyboardController(
                 t = t[0].lowercaseChar() + t.substring(1)
             }
         }
-        if (last != null && !last.isWhitespace() && t.firstOrNull()?.let { it in ",.;:!?)" } != true) {
+        if (last != null && !last.isWhitespace() && last !in "([{“‘¿¡" && t.firstOrNull()?.let { it in ",.;:!?)" } != true) {
             t = " $t"
         }
+        // Dictating in the middle of a text: the next word must not be glued to this one.
+        if (field.after(1).firstOrNull()?.isLetterOrDigit() == true) t += " "
         return t
     }
 
@@ -1279,7 +1311,7 @@ class KeyboardController(
     }
 
     private fun commitSwipe(words: List<String>) {
-        val ic = ic ?: return
+        if (!field.connected) return
         val state = shift
         fun cased(w: String) = when (state) {
             ShiftState.LOCKED -> w.uppercase()
@@ -1287,20 +1319,19 @@ class KeyboardController(
             ShiftState.OFF -> w
         }
         val options = words.map(::cased).distinct()
-        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        val before = field.before(1).orEmpty()
         // A space before the word unless we are at the start or right after an opening sign.
         val prefix = if (before.isNotEmpty() && !before.last().isWhitespace() && before.last() !in "([{\"'“‘¿¡@#/") " " else ""
         val inserted = prefix + options.first() + " "
-        ic.commitText(inserted, 1)
-        cursorBelief += inserted.length
+        field.commit(inserted)
         word.clear()
         autoSpace = true
         lastCorrection = null
         pasteChip = null
         if (shift == ShiftState.ON) shift = ShiftState.OFF
-        lastSwipe = SwipeInsert(inserted, prefix, options)
-        suggestions = swipeAlternatives(lastSwipe!!)
+        SwipeInsert(inserted, prefix, options).let { lastSwipe = it; suggestions = swipeAlternatives(it) }
         updateAutoCaps()
+        watchEdit()
     }
 
     private fun swipeAlternatives(ls: SwipeInsert): List<Suggestion> =
@@ -1315,8 +1346,11 @@ class KeyboardController(
             if (smartChips.isNotEmpty()) smartChips = emptyList()
             return
         }
-        val before = ic?.getTextBeforeCursor(160, 0)?.toString().orEmpty()
-        if (before.isEmpty()) {
+        val before = field.before(160).orEmpty()
+        // Almost every key press ends here: without digits, "/" or "@" there is nothing to offer
+        // except a saved reply, which is a simple lookup.
+        val special = before.any { it.isDigit() || it == '/' || it == '@' }
+        if (before.isEmpty() || !special && (word.isEmpty() || app.snippets.items.value.isEmpty())) {
             if (smartChips.isNotEmpty()) smartChips = emptyList()
             return
         }
@@ -1370,7 +1404,7 @@ class KeyboardController(
     }
 
     private fun insertSnippet(s: com.fernandogodinho.teclado.core.Snippet, removeChars: Int) {
-        val ic = ic ?: return
+        if (!field.connected) return
         if (s.sensitive) {
             val now = SystemClock.uptimeMillis()
             if (pendingSensitiveSnippet != s.id || now - pendingSensitiveAt > 5_000) {
@@ -1381,15 +1415,13 @@ class KeyboardController(
             }
             pendingSensitiveSnippet = null
         }
-        ic.beginBatchEdit()
-        val before = ic.getTextBeforeCursor(removeChars, 0)?.toString().orEmpty()
-        if (before.length == removeChars) ic.deleteSurroundingText(removeChars, 0)
-        ic.commitText(s.text, 1)
-        ic.endBatchEdit()
+        val typed = field.before(removeChars).orEmpty()
+        field.edit(if (typed.length == removeChars) removeChars else 0, s.text)
         word.clear()
         autoSpace = false
         publishSuggestions()
         updateAutoCaps()
+        watchEdit()
     }
 
     /** Inserts a saved reply from the panel (no shortcut typed). */
@@ -1399,10 +1431,10 @@ class KeyboardController(
     }
 
     private fun confirmReminder(r: com.fernandogodinho.teclado.ime.smart.Reminders.Request, typedLength: Int) {
-        val ic = ic ?: return
         // Remove the "/lembrete …" command from the field, then let the user confirm in the app.
-        val before = ic.getTextBeforeCursor(typedLength, 0)?.toString().orEmpty()
-        if (before.length == typedLength && before.trimStart().startsWith("/")) ic.deleteSurroundingText(typedLength, 0)
+        val before = field.before(typedLength).orEmpty()
+        if (before.isNotEmpty() && before.length == typedLength && before.trimStart().startsWith("/")) field.delete(typedLength)
+        smartChips = emptyList()
         word.clear()
         publishSuggestions()
         val intent = when (r) {
@@ -1442,7 +1474,7 @@ class KeyboardController(
             return
         }
         val info = editorInfo ?: return
-        val selected = ic?.getSelectedText(0)?.toString().orEmpty()
+        val selected = field.selected()
         app.composer.begin(info.packageName.orEmpty(), info.fieldId, selected)
         service.startActivity(
             Intent(service, com.fernandogodinho.teclado.ui.ComposerActivity::class.java)
@@ -1455,14 +1487,9 @@ class KeyboardController(
         val pending = app.composer.takeFor(info.packageName.orEmpty(), info.fieldId) ?: return
         scope.launch {
             delay(150)
-            val ic = ic ?: return@launch
-            ic.beginBatchEdit()
-            if (pending.replaceSelection && ic.getSelectedText(0)?.toString() == pending.original) {
-                ic.commitText(pending.text, 1)
-            } else {
-                ic.commitText(adaptToContext(ic, pending.text), 1)
-            }
-            ic.endBatchEdit()
+            if (!field.connected) return@launch
+            val replaces = pending.replaceSelection && field.selected() == pending.original
+            field.commit(if (replaces) pending.text else adaptToContext(pending.text))
             word.clear()
             publishSuggestions()
             updateAutoCaps()
@@ -1493,6 +1520,10 @@ class KeyboardController(
             "com.google.android.apps.docs", "com.linkedin.android",
         )
         private const val SMART_PUNCTUATION = ".,;:!?)"
+        /** Signs that finish a word and so trigger its automatic correction. */
+        private const val ENDS_WORD = ".,;:!?)…\""
+        /** How long a dictation that lost its field waits to be inserted. */
+        private const val PENDING_MS = 30 * 60_000L
         /** Common words that are safe to lowercase when dictation continues an existing sentence. */
         private val SENTENCE_STARTERS = setOf(
             "eu", "a", "o", "as", "os", "um", "uma", "e", "mas", "que", "se", "não", "para", "por", "com", "como",

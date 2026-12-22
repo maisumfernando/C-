@@ -36,6 +36,8 @@ data class ModelSpec(
     val family: SpeechFamily = SpeechFamily.WHISPER,
     /** Small model that guesses the next words of this one; downloaded and removed along with it. */
     val companion: ModelSpec? = null,
+    /** Replaced by a better file: still works for those who have it, no longer offered to others. */
+    val retired: Boolean = false,
 ) {
     val url: String get() = "https://huggingface.co/$repo/resolve/$revision/$fileName"
     val sourcePage: String get() = "https://huggingface.co/$repo"
@@ -140,14 +142,44 @@ object ModelCatalog {
 
     private const val GEMMA_REPO = "ggml-org/gemma-4-E2B-it-GGUF"
     private const val GEMMA_REV = "2a8538c2e2d4687953a86c422c7c623cfd022880"
+    private const val GEMMA_QAT_REPO = "unsloth/gemma-4-E2B-it-qat-GGUF"
+    private const val GEMMA_QAT_REV = "66a399f68ddd113b06dff02fca9523e55465d11d"
+
+    private fun gemmaCompanion(id: String, repo: String, revision: String, file: String, size: Long, sha256: String) = ModelSpec(
+        id = id,
+        kind = ModelKind.COMPANION,
+        name = "Acelerador do Gemma",
+        badge = "Acelerador",
+        description = "Arquivo pequeno do próprio Google que adivinha as próximas palavras e faz o Gemma escrever mais rápido.",
+        repo = repo, revision = revision, fileName = file, sizeBytes = size, sha256 = sha256,
+        license = "Apache 2.0", minRamGb = 6, quality = 5, speed = 5,
+    )
 
     private val builtInText: List<ModelSpec> = listOf(
         ModelSpec(
-            id = "gemma-4-e2b-q4",
+            id = "gemma-4-e2b-qat",
             kind = ModelKind.TEXT,
             name = "Gemma 4 E2B",
             badge = "Recomendado",
             description = "O que melhor revisa em português: corrige a gramática e a pontuação sem trocar o que você disse.",
+            repo = GEMMA_QAT_REPO,
+            revision = GEMMA_QAT_REV,
+            fileName = "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf",
+            sizeBytes = 2_620_370_976L,
+            sha256 = "e531007218dfab990486a5de7676a6932d6ea8dea233d1f698d7c21cf8a16889",
+            license = "Apache 2.0",
+            minRamGb = 6,
+            quality = 5,
+            speed = 4,
+            supersedes = listOf("gemma-4-e2b-q4"),
+            companion = gemmaCompanion("gemma-4-e2b-qat-rascunho", GEMMA_QAT_REPO, GEMMA_QAT_REV, "mtp-gemma-4-E2B-it.gguf", 59_235_648L, "586f2460b909008640981ec34060aa864e03c144fbabfb3173c4335087e4aae0"),
+        ),
+        ModelSpec(
+            id = "gemma-4-e2b-q4",
+            kind = ModelKind.TEXT,
+            name = "Gemma 4 E2B (versão anterior)",
+            badge = "Anterior",
+            description = "Continua funcionando. A nova é menor, mais rápida e erra um pouco menos.",
             repo = GEMMA_REPO,
             revision = GEMMA_REV,
             fileName = "gemma-4-E2B-it-Q4_0.gguf",
@@ -157,22 +189,8 @@ object ModelCatalog {
             minRamGb = 6,
             quality = 5,
             speed = 4,
-            companion = ModelSpec(
-                id = "gemma-4-e2b-rascunho",
-                kind = ModelKind.COMPANION,
-                name = "Acelerador do Gemma 4 E2B",
-                badge = "Acelerador",
-                description = "Arquivo pequeno do próprio Google que adivinha as próximas palavras e faz o Gemma escrever mais rápido.",
-                repo = GEMMA_REPO,
-                revision = GEMMA_REV,
-                fileName = "mtp-gemma-4-E2B-it-Q4_0.gguf",
-                sizeBytes = 59_235_872L,
-                sha256 = "718d3a44057924d5840c65a0aeedf7929366adeeda92a2006955ccabaf645ef4",
-                license = "Apache 2.0",
-                minRamGb = 6,
-                quality = 5,
-                speed = 5,
-            ),
+            retired = true,
+            companion = gemmaCompanion("gemma-4-e2b-rascunho", GEMMA_REPO, GEMMA_REV, "mtp-gemma-4-E2B-it-Q4_0.gguf", 59_235_872L, "718d3a44057924d5840c65a0aeedf7929366adeeda92a2006955ccabaf645ef4"),
         ),
         ModelSpec(
             id = "qwen3.5-4b-q4",
@@ -262,7 +280,7 @@ object ModelCatalog {
             else -> latest("whisper-base-q8")
         }
         val text = when {
-            totalRamGb >= 5.5 -> latest("gemma-4-e2b-q4")
+            totalRamGb >= 5.5 -> latest("gemma-4-e2b-qat")
             totalRamGb >= 3.5 -> latest("qwen3.5-2b-q4")
             else -> latest("qwen3.5-0.8b-q8")
         }

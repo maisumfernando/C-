@@ -93,8 +93,8 @@ class TecladoIme : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Sa
                 w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
-        // Get the models ready early if the user dictates often.
-        if (tecladoApp.engines.status.value.speechReady) tecladoApp.engines.touch()
+        // Whoever opens the keyboard may dictate: the voice model loads now, not when they start talking.
+        if (!controller.secureField) tecladoApp.engines.onKeyboardShown()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

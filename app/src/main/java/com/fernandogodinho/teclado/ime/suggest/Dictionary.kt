@@ -32,14 +32,26 @@ class Dictionary private constructor(
         }
     }
 
-    private val byLength: Array<IntArray> = run {
-        val maxLen = keys.maxOfOrNull { it.length } ?: 0
-        val buckets = Array(maxLen + 1) { mutableListOf<Int>() }
-        for (i in keys.indices) buckets[keys[i].length].add(i)
-        Array(maxLen + 1) { buckets[it].toIntArray() }
+    /**
+     * Words grouped by first letter and length. Looking for typos then visits only the words that
+     * start with the typed letter or with one of its neighbours, a small part of the list.
+     */
+    private val maxLength = keys.maxOfOrNull { it.length } ?: 0
+    private val groups: Array<IntArray> = run {
+        val lists = arrayOfNulls<ArrayList<Int>>(27 * (maxLength + 1))
+        for (i in keys.indices) {
+            if (keys[i].isEmpty()) continue
+            val g = letter(keys[i][0]) * (maxLength + 1) + keys[i].length
+            (lists[g] ?: ArrayList<Int>().also { lists[g] = it }).add(i)
+        }
+        Array(lists.size) { lists[it]?.toIntArray() ?: IntArray(0) }
     }
 
-    private val extra = HashMap<String, Float>() // user words: lowercase word -> score
+    private class UserWord(val word: String, val original: String, val key: String)
+
+    /** The user's own words by lowercase spelling. Replaced as a whole, never changed in place. */
+    @Volatile
+    private var user: Map<String, UserWord> = emptyMap()
 
     val size: Int get() = words.size
 
@@ -48,31 +60,22 @@ class Dictionary private constructor(
         words.indices.asSequence().filter { !misspelling[it] }.map { words[it] to scores[it] }
 
     /** Lowercase user words (vocabulary and learned words). */
-    fun userWords(): Set<String> = synchronized(extra) { extra.keys.toSet() }
+    fun userWords(): Set<String> = user.keys
 
     fun addUserWords(list: Collection<String>) {
-        synchronized(extra) {
-            extra.clear()
-            for (w in list) {
-                val clean = w.trim()
-                if (clean.isNotEmpty() && !clean.contains(' ')) extra[clean.lowercase()] = USER_SCORE
-            }
-        }
-        userOriginalCase = list.associateBy { it.trim().lowercase() }
+        user = list.map { it.trim() }.filter { it.isNotEmpty() && ' ' !in it }
+            .associate { it.lowercase() to UserWord(it.lowercase(), it, normalize(it)) }
     }
-
-    @Volatile
-    private var userOriginalCase: Map<String, String> = emptyMap()
 
     fun isWord(word: String): Boolean {
         val lower = word.lowercase()
-        return exact.containsKey(lower) || synchronized(extra) { extra.containsKey(lower) }
+        return exact.containsKey(lower) || user.containsKey(lower)
     }
 
     fun score(word: String): Float {
         val lower = word.lowercase()
         exact[lower]?.let { return scores[it] }
-        return synchronized(extra) { extra[lower] } ?: 0f
+        return if (user.containsKey(lower)) USER_SCORE else 0f
     }
 
     data class Candidate(val word: String, val score: Float, val distance: Float, val kind: Kind) {
@@ -93,11 +96,8 @@ class Dictionary private constructor(
             }
         }
         // 2. User vocabulary.
-        synchronized(extra) {
-            for ((w, s) in extra) {
-                val k = normalize(w)
-                if (k.startsWith(key) && w != lower) out.putIfAbsent(w, Candidate(w, s, 0f, Candidate.Kind.USER))
-            }
+        for (u in user.values) {
+            if (u.key.startsWith(key) && u.word != lower) out.putIfAbsent(u.word, Candidate(u.word, USER_SCORE, 0f, Candidate.Kind.USER))
         }
         // 3. Completions.
         var lo = lowerBound(key)
@@ -124,7 +124,7 @@ class Dictionary private constructor(
         return out.values
             .sortedByDescending { rank(it, key.length) }
             .take(limit)
-            .map { it.copy(word = userOriginalCase[it.word] ?: it.word) }
+            .map { it.copy(word = user[it.word]?.original ?: it.word) }
     }
 
     /** Best automatic correction for a finished word, or null when the word should be left alone. */
@@ -132,7 +132,7 @@ class Dictionary private constructor(
         val lower = typed.lowercase()
         if (lower.length < 2 && lower != "e" && lower != "a") return null
         val key = normalize(lower)
-        if (synchronized(extra) { extra.containsKey(lower) }) return null
+        if (user.containsKey(lower)) return null
         // Missing accents ("nao" -> "não"): the accented spelling must be far more common
         // than what was typed, so that valid pairs like "esta"/"está" are left alone.
         val typedScore = exact[lower]?.let { scores[it] } ?: Float.NEGATIVE_INFINITY
@@ -155,16 +155,16 @@ class Dictionary private constructor(
     private fun corrections(key: String, lower: String): List<Candidate> {
         val maxDist = if (key.length >= 6) 2f else 1f
         val result = ArrayList<Candidate>()
+        val scratch = Keyboard.Scratch(maxLength + 1)
         val from = max(1, key.length - maxDist.toInt())
-        val to = min(byLength.size - 1, key.length + maxDist.toInt())
-        for (len in from..to) {
-            for (i in byLength[len]) {
-                val k = keys[i]
-                // Typos rarely affect the first letter; requiring it keeps this fast and precise.
-                if (k[0] != key[0] && !Keyboard.adjacent(k[0], key[0])) continue
-                val d = Keyboard.weightedDistance(key, k, maxDist)
-                if (d <= maxDist && words[i] != lower && !misspelling[i]) {
-                    result += Candidate(words[i], scores[i], d, Candidate.Kind.CORRECTION)
+        val to = min(maxLength, key.length + maxDist.toInt())
+        // Typos rarely affect the first letter; requiring it (or a neighbour) is fast and precise.
+        for (first in Keyboard.near(key[0])) {
+            for (len in from..to) {
+                for (i in groups[letter(first) * (maxLength + 1) + len]) {
+                    if (misspelling[i]) continue
+                    val d = Keyboard.weightedDistance(key, keys[i], maxDist, scratch)
+                    if (d <= maxDist && words[i] != lower) result += Candidate(words[i], scores[i], d, Candidate.Kind.CORRECTION)
                 }
             }
         }
@@ -190,8 +190,12 @@ class Dictionary private constructor(
 
         private val combining = Regex("\\p{Mn}+")
 
-        fun normalize(s: String): String =
-            Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(combining, "")
+        fun normalize(s: String): String {
+            val lower = s.lowercase()
+            return if (lower.all { it.code < 128 }) lower else Normalizer.normalize(lower, Normalizer.Form.NFD).replace(combining, "")
+        }
+
+        private fun letter(c: Char): Int = if (c in 'a'..'z') c - 'a' else 26
 
         fun load(context: Context): Dictionary = build(
             context.assets.open("dict/pt_br.txt").bufferedReader().readLines(),
@@ -236,29 +240,45 @@ object Keyboard {
         return kotlin.math.abs(pa.first - pb.first) <= 1 && kotlin.math.abs(pa.second - pb.second) <= 1.01f
     }
 
+    /** [c] and the keys around it. */
+    fun near(c: Char): String = around[c] ?: c.toString()
+
+    private val around: Map<Char, String> by lazy {
+        ('a'..'z').associateWith { c -> c.toString() + ('a'..'z').filter { it != c && adjacent(c, it) }.joinToString("") }
+    }
+    /** Neighbours as bits, so the inner loop does not look anything up. */
+    private val bits: IntArray by lazy {
+        IntArray(26) { a -> near('a' + a).drop(1).fold(0) { m, b -> m or (1 shl (b - 'a')) } }
+    }
+
+    private fun touching(a: Char, b: Char): Boolean =
+        a in 'a'..'z' && b in 'a'..'z' && bits[a - 'a'] and (1 shl (b - 'a')) != 0
+
+    /** Work area reused across thousands of comparisons. */
+    class Scratch(size: Int) {
+        var a = FloatArray(size + 1)
+        var b = FloatArray(size + 1)
+        var c = FloatArray(size + 1)
+    }
+
     /** Damerau-Levenshtein distance where hitting a neighbouring key costs less. */
-    fun weightedDistance(a: String, b: String, cutoff: Float): Float {
+    fun weightedDistance(a: String, b: String, cutoff: Float, scratch: Scratch = Scratch(b.length)): Float {
         val n = a.length
         val m = b.length
         if (kotlin.math.abs(n - m) > cutoff) return Float.MAX_VALUE
-        var prev2 = FloatArray(m + 1)
-        var prev = FloatArray(m + 1) { it.toFloat() }
-        var cur = FloatArray(m + 1)
+        var prev2 = scratch.a
+        var prev = scratch.b
+        var cur = scratch.c
+        for (j in 0..m) prev[j] = j.toFloat()
         for (i in 1..n) {
             cur[0] = i.toFloat()
             var rowMin = cur[0]
+            val ca = a[i - 1]
             for (j in 1..m) {
-                val ca = a[i - 1]
                 val cb = b[j - 1]
-                val sub = when {
-                    ca == cb -> 0f
-                    adjacent(ca, cb) -> 0.6f
-                    else -> 1f
-                }
-                var v = minOf(prev[j] + 1f, cur[j - 1] + 1f, prev[j - 1] + sub)
-                if (i > 1 && j > 1 && ca == b[j - 2] && a[i - 2] == cb) {
-                    v = min(v, prev2[j - 2] + 0.7f)
-                }
+                val sub = if (ca == cb) 0f else if (touching(ca, cb)) 0.6f else 1f
+                var v = min(min(prev[j], cur[j - 1]) + 1f, prev[j - 1] + sub)
+                if (i > 1 && j > 1 && ca == b[j - 2] && a[i - 2] == cb) v = min(v, prev2[j - 2] + 0.7f)
                 cur[j] = v
                 if (v < rowMin) rowMin = v
             }

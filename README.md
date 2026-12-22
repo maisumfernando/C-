@@ -35,6 +35,10 @@ git clone --recursive https://github.com/maisumfernando/C-
 ./gradlew :app:assembleRelease
 ```
 
+## Colaboradores
+
+Este projeto não aceita colaboradores externos. Só Fernando Godinho e o Claude, inclusive no Claude Duet, trabalham neste código.
+
 ## Licença
 
 Apache 2.0 — veja [LICENSE](LICENSE) e [NOTICE](NOTICE) (componentes e dados de terceiros).

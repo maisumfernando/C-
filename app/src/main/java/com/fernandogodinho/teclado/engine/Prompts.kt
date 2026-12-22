@@ -25,13 +25,14 @@ class Prompts private constructor(
     fun prefix(style: PolishStyle): List<ChatMessage> = buildList {
         add(ChatMessage.system(systemPrompt(style)))
         for (ex in examples) {
-            add(ChatMessage.user(userMessage(ex.getValue("entrada"), ex["vocabulario"])))
+            add(ChatMessage.user(userMessage(ex.getValue("entrada"), ex["vocabulario"], ex["idioma"])))
             add(ChatMessage.assistant(ex.getValue(style.key())))
         }
     }
 
-    fun conversation(style: PolishStyle, transcript: String, vocabulary: String?): List<ChatMessage> =
-        prefix(style) + ChatMessage.user(userMessage(transcript, vocabulary))
+    /** [language] is named only when it is not Portuguese: small models tend to translate. */
+    fun conversation(style: PolishStyle, transcript: String, vocabulary: String?, language: String? = null): List<ChatMessage> =
+        prefix(style) + ChatMessage.user(userMessage(transcript, vocabulary, language))
 
     companion object {
         const val OPEN = "<ditado>"
@@ -43,7 +44,8 @@ class Prompts private constructor(
             else -> "formal"
         }
 
-        fun userMessage(transcript: String, vocabulary: String?): String = buildString {
+        fun userMessage(transcript: String, vocabulary: String?, language: String? = null): String = buildString {
+            if (!language.isNullOrBlank()) append("Idioma: ").append(language).append('\n')
             if (!vocabulary.isNullOrBlank()) append("Vocabulário: ").append(vocabulary).append('\n')
             append(OPEN).append('\n').append(transcript.trim()).append('\n').append(CLOSE)
         }

@@ -25,7 +25,7 @@ constexpr int kWarmBatch  = 64;  // smaller while warming up, so speech can cut 
 constexpr int kMaxDraft   = 11;  // 1 + 11 tokens: three rows of four for the matrix kernels
 constexpr int kMtpDraft   = 3;
 constexpr float kMtpMin   = 0.55f; // a doubtful guess costs more than it saves
-constexpr int kSnapshotVersion = 3;
+constexpr int kSnapshotVersion = 4;
 
 uint64_t fnv(uint64_t h, const void * data, size_t n) {
     const auto * p = static_cast<const uint8_t *>(data);
@@ -290,7 +290,9 @@ TextModel * TextModel::load(const std::string & model, const std::string & draft
     cp.n_threads       = threads;
     cp.n_threads_batch = threads;
     cp.no_perf         = true;
-    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+    // On the CPU flash attention halves the reading speed once the context is long (67 → 35 tok/s
+    // with 1000 tokens in our measurements) and gains almost nothing while writing.
+    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
     cp.abort_callback      = abort_cb;
     cp.abort_callback_data = self.get();
     p.ctx.reset(llama_init_from_model(p.model.get(), cp));

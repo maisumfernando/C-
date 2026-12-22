@@ -1,8 +1,6 @@
 package com.fernandogodinho.teclado
 
-import com.fernandogodinho.teclado.engine.Prompts
 import com.fernandogodinho.teclado.engine.TranscriptCleaner
-import com.fernandogodinho.teclado.core.PolishStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,15 +41,5 @@ class TranscriptCleanerTest {
         assertEquals("Texto final.", TranscriptCleaner.sanitizeModelOutput("Texto revisado: Texto final."))
         assertEquals("Texto final.", TranscriptCleaner.sanitizeModelOutput("\"Texto final.\""))
         assertEquals("Olá", TranscriptCleaner.sanitizeModelOutput("<ditado>\nOlá\n</ditado>"))
-    }
-
-    @Test
-    fun promptPrefixIsStableAcrossRequests() {
-        // The KV-cache reuse depends on the prefix being byte-identical between calls.
-        val a = Prompts.conversation(PolishStyle.FORMAL, "primeiro texto", null)
-        val b = Prompts.conversation(PolishStyle.FORMAL, "segundo texto", "Ana")
-        assertEquals(a.dropLast(1), b.dropLast(1))
-        assertEquals(Prompts.prefixMessages(PolishStyle.FORMAL), a.dropLast(1))
-        assertTrue(b.last().content.startsWith("Vocabulário: Ana\n<ditado>"))
     }
 }

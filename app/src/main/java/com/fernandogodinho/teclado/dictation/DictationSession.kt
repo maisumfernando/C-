@@ -8,11 +8,13 @@ import com.fernandogodinho.teclado.core.DictationLanguage
 import com.fernandogodinho.teclado.core.PolishStyle
 import com.fernandogodinho.teclado.engine.Quick
 import com.fernandogodinho.teclado.engine.SpeechEngine
+import com.fernandogodinho.teclado.engine.SpokenForms
 import com.fernandogodinho.teclado.engine.SpokenText
 import com.fernandogodinho.teclado.engine.TextPolisher
 import com.fernandogodinho.teclado.engine.TranscriptCleaner
 import com.fernandogodinho.teclado.engine.VadEngine
 import com.fernandogodinho.teclado.engine.VocabularyMatcher
+import com.fernandogodinho.teclado.models.SpeechFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -180,7 +182,7 @@ class DictationSession(
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val recorder = Recorder.open() ?: return fail("Não foi possível acessar o microfone")
         // The microphone opens first: the first word must not be lost while things load.
-        val live = engines.selectedSpeechModel()?.let { it.family == com.fernandogodinho.teclado.models.SpeechFamily.PARAKEET } ?: false
+        val live = engines.selectedSpeechModel()?.let { it.family == SpeechFamily.PARAKEET } ?: false
         segmenter = Segmenter(live = live, cutOnPauses = settings.pauseToTranscribe) { segments.trySend(it) }
         val detector = scope.async(Dispatchers.IO) { runCatching { engines.vad()?.also { it.reset() } }.getOrNull() }
         var vad: VadEngine? = null
@@ -324,7 +326,7 @@ class DictationSession(
         samples.fill(0f)
         result ?: return null
         if (result.language.isNotBlank()) _state.update { it.copy(language = result.language) }
-        val clean = TranscriptCleaner.cleanSegment(result.text)
+        val clean = TranscriptCleaner.cleanSegment(result.text, trusted = engine.live)
         return if (mode == DictationMode.SECRET) clean else matcher.apply(clean)
     }
 
@@ -380,7 +382,7 @@ class DictationSession(
             val text = joined(ready)
             if (Quick.words(text).size < BACKGROUND_WORDS || !text.trimEnd().last().let { it in ".!?…" }) continue
             val before = done.text
-            val r = polisher.polishPiece(text, style, vocabulary) { partial ->
+            val r = polisher.polish(written(text), style, vocabulary) { partial ->
                 if (!recording && !skipPolishRequested) {
                     _state.update { if (it.phase.ordinal < DictationPhase.DONE.ordinal) it.copy(phase = DictationPhase.POLISHING, polished = glue(before, partial)) else it }
                 }
@@ -390,6 +392,12 @@ class DictationSession(
             val covered = synchronized(pieces) { joined(pieces.take(done.pieces)).length }
             _state.update { if (it.phase == DictationPhase.LISTENING) it.copy(polished = done.text, polishedUpTo = covered) else it }
         }
+    }
+
+    /** Numbers, money, times, corrections and spoken punctuation, the way they are written. */
+    private fun written(text: String): String {
+        val portuguese = language == DictationLanguage.PT || language == DictationLanguage.AUTO && SpokenForms.foreignLanguage(text) == null
+        return if (portuguese) SpokenForms.write(text, style) else text.trim()
     }
 
     /** Joins two revised stretches, starting a new paragraph when the current one is already long. */
@@ -416,8 +424,11 @@ class DictationSession(
             )
         }
         val before = early?.text.orEmpty()
-        val rest = synchronized(pieces) { joined(pieces.drop(early?.pieces ?: 0)) }.trim()
-        if (!revise || skipPolishRequested) return done(TranscriptCleaner.basicPolish(raw), usedModel = false)
+        val rest = written(synchronized(pieces) { joined(pieces.drop(early?.pieces ?: 0)) })
+        if (!revise || skipPolishRequested) {
+            // Without the AI the rules still write numbers, money, times and spoken punctuation.
+            return done(TranscriptCleaner.basicPolish(written(raw)), usedModel = false)
+        }
         if (rest.isEmpty()) return done(before, early?.usedModel == true)
         if (before.isEmpty() && Quick.isAlreadyClean(rest, style)) return done(rest, usedModel = false)
 

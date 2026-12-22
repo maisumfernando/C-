@@ -91,6 +91,8 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         when (spec.kind) {
             ModelKind.SPEECH -> if (!repoHasSelected(settings.current.speechModelId)) settings.setSpeechModel(spec.id)
             ModelKind.TEXT -> if (!repoHasSelected(settings.current.textModelId)) settings.setTextModel(spec.id)
+            // The model is reloaded with its companion the next time it is needed.
+            ModelKind.COMPANION -> app.engines.reloadText()
         }
     }
 

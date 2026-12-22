@@ -1,7 +1,9 @@
 package com.fernandogodinho.teclado.engine
 
+import com.fernandogodinho.teclado.models.ModelCatalog
 import com.fernandogodinho.teclado.models.ModelKind
 import com.fernandogodinho.teclado.models.ModelSpec
+import com.fernandogodinho.teclado.models.SpeechFamily
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
@@ -16,7 +18,7 @@ object BenchmarkSamples {
     /** 15 s of 16 kHz mono PCM (public domain, see [AUDIO_CREDIT]). */
     const val AUDIO_ASSET = "benchmark/alienista.wav"
 
-    /** What is said in the audio sample; used to measure each Whisper model's accuracy. */
+    /** What is said in the audio sample; used to measure each speech model's accuracy. */
     const val AUDIO_REFERENCE =
         "As crônicas da vila de Itaguaí dizem que, em tempos remotos, vivera ali um certo médico, o doutor Simão " +
             "Bacamarte, filho da nobreza da terra e o maior dos médicos do Brasil, de Portugal e das Espanhas."
@@ -173,7 +175,7 @@ data class ComboEstimate(
     /** True when the times come from this phone's measurements (not scaled from another model). */
     val speechMeasured: Boolean,
     val textMeasured: Boolean,
-    /** Measured Whisper accuracy (0..1), when available. */
+    /** Measured speech accuracy (0..1), when available. */
     val speechAccuracy: Double?,
     /** Overall quality on a 2..10 scale, used to rank and to pick the badges. */
     val quality: Int,
@@ -224,6 +226,8 @@ object BenchmarkMath {
 
     private const val SEGMENT_SECONDS = 8.0
 
+    private fun isLive(modelId: String) = ModelCatalog.byId(modelId)?.family == SpeechFamily.PARAKEET
+
     /**
      * Processing time for one stretch of [seconds] of audio. Part of Whisper's cost is fixed per
      * stretch (the encoder always looks at least ~15 s of audio context in fast mode), the rest
@@ -231,6 +235,8 @@ object BenchmarkMath {
      */
     fun segmentMs(seconds: Double, bench: SpeechBench): Double {
         val benchSeconds = bench.audioMs / 1000.0
+        // Parakeet works as much as there is speech; nothing is fixed.
+        if (isLive(bench.modelId)) return bench.runMs * ceil(seconds) / benchSeconds
         fun context(s: Double) = (s * 50 + 128).coerceIn(750.0, 1500.0)
         val units = 0.5 * context(seconds) / context(benchSeconds) + 0.5 * seconds / benchSeconds
         return bench.runMs * units
@@ -285,7 +291,9 @@ object BenchmarkMath {
     private val knownCost = mapOf(
         "whisper-base-q8" to 1.0,
         "whisper-small-q8" to 3.2,
-        "whisper-large-v3-turbo-q5" to 10.0,
+        "whisper-large-v3-turbo-q5" to 22.0,
+        "parakeet-v3-q8" to 0.85,
+        "parakeet-v3-q4" to 1.2,
         "qwen3.5-0.8b-q8" to 0.85,
         "qwen3.5-2b-q4" to 2.0,
         "gemma-4-e2b-q4" to 2.4,

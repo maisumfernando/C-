@@ -3,8 +3,11 @@ package com.fernandogodinho.teclado.models
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** What a model is used for. */
-enum class ModelKind { SPEECH, TEXT }
+/** What a model is used for. A companion is a small extra file that makes another model faster. */
+enum class ModelKind { SPEECH, TEXT, COMPANION }
+
+/** The two kinds of speech recogniser the engine can run. */
+enum class SpeechFamily { WHISPER, PARAKEET }
 
 /**
  * A downloadable model. Every file is pinned to an exact repository revision and verified
@@ -30,6 +33,9 @@ data class ModelSpec(
     /** Older model ids this one replaces (offered as an update to people who have them). */
     val supersedes: List<String> = emptyList(),
     val builtIn: Boolean = true,
+    val family: SpeechFamily = SpeechFamily.WHISPER,
+    /** Small model that guesses the next words of this one; downloaded and removed along with it. */
+    val companion: ModelSpec? = null,
 ) {
     val url: String get() = "https://huggingface.co/$repo/resolve/$revision/$fileName"
     val sourcePage: String get() = "https://huggingface.co/$repo"
@@ -41,13 +47,53 @@ object ModelCatalog {
     private const val WHISPER_REPO = "ggerganov/whisper.cpp"
     private const val WHISPER_REV = "5359861c739e955e79d9a303bcbc70fb988958b1"
 
+    private const val PARAKEET_REPO = "ggml-org/parakeet-GGUF"
+    private const val PARAKEET_REV = "35156454d1a39de06863303dd209fd2bed6ee079"
+    private const val PARAKEET_LICENSE = "CC BY 4.0 (NVIDIA)"
+
     private val builtInSpeech: List<ModelSpec> = listOf(
+        ModelSpec(
+            id = "parakeet-v3-q8",
+            kind = ModelKind.SPEECH,
+            name = "Parakeet v3",
+            badge = "Mais rápido",
+            description = "O texto aparece enquanto você fala. Entende português e outros 24 idiomas europeus e já escreve com pontuação.",
+            repo = PARAKEET_REPO,
+            revision = PARAKEET_REV,
+            fileName = "ggml-parakeet-tdt-0.6b-v3-q8_0.bin",
+            sizeBytes = 668_757_119L,
+            sha256 = "4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e",
+            license = PARAKEET_LICENSE,
+            minRamGb = 4,
+            quality = 5,
+            speed = 5,
+            family = SpeechFamily.PARAKEET,
+            supersedes = listOf("whisper-large-v3-turbo-q5", "whisper-small-q8"),
+        ),
+        ModelSpec(
+            id = "parakeet-v3-q4",
+            kind = ModelKind.SPEECH,
+            name = "Parakeet v3 compacto",
+            badge = "Leve",
+            description = "O mesmo modelo em metade do espaço, um pouco mais lento. Para celulares com pouca memória.",
+            repo = PARAKEET_REPO,
+            revision = PARAKEET_REV,
+            fileName = "ggml-parakeet-tdt-0.6b-v3-q4_0.bin",
+            sizeBytes = 355_615_679L,
+            sha256 = "aa7fe2f5fb47d863ca23e8b1d490632d63a2599f515268b6d6bd656158dad45e",
+            license = PARAKEET_LICENSE,
+            minRamGb = 3,
+            quality = 5,
+            speed = 4,
+            family = SpeechFamily.PARAKEET,
+            supersedes = listOf("whisper-base-q8"),
+        ),
         ModelSpec(
             id = "whisper-large-v3-turbo-q5",
             kind = ModelKind.SPEECH,
             name = "Whisper Large v3 Turbo",
-            badge = "Máxima precisão",
-            description = "O modelo de voz mais preciso, excelente em português do Brasil, termos em inglês e nomes. Ideal para celulares topo de linha.",
+            badge = "Cem idiomas",
+            description = "Bom com nomes próprios e com idiomas que o Parakeet não conhece. Muito mais lento: o texto só aparece depois da fala.",
             repo = WHISPER_REPO,
             revision = WHISPER_REV,
             fileName = "ggml-large-v3-turbo-q5_0.bin",
@@ -56,14 +102,14 @@ object ModelCatalog {
             license = "MIT (OpenAI Whisper)",
             minRamGb = 8,
             quality = 5,
-            speed = 3,
+            speed = 1,
         ),
         ModelSpec(
             id = "whisper-small-q8",
             kind = ModelKind.SPEECH,
             name = "Whisper Small",
-            badge = "Equilibrado",
-            description = "Boa precisão em português com resposta rápida. Recomendado para a maioria dos celulares.",
+            badge = "Vários idiomas",
+            description = "Alternativa menor para idiomas que o Parakeet não conhece. Erra mais em português.",
             repo = WHISPER_REPO,
             revision = WHISPER_REV,
             fileName = "ggml-small-q8_0.bin",
@@ -71,15 +117,15 @@ object ModelCatalog {
             sha256 = "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
             license = "MIT (OpenAI Whisper)",
             minRamGb = 4,
-            quality = 4,
-            speed = 4,
+            quality = 3,
+            speed = 3,
         ),
         ModelSpec(
             id = "whisper-base-q8",
             kind = ModelKind.SPEECH,
             name = "Whisper Base",
-            badge = "Ultrarrápido",
-            description = "Muito leve e veloz, ideal para celulares simples. Comete mais erros; a revisão por IA compensa parte deles.",
+            badge = "O menor",
+            description = "Só 82 MB, para celulares muito simples. Comete bem mais erros.",
             repo = WHISPER_REPO,
             revision = WHISPER_REV,
             fileName = "ggml-base-q8_0.bin",
@@ -92,29 +138,48 @@ object ModelCatalog {
         ),
     )
 
+    private const val GEMMA_REPO = "ggml-org/gemma-4-E2B-it-GGUF"
+    private const val GEMMA_REV = "2a8538c2e2d4687953a86c422c7c623cfd022880"
+
     private val builtInText: List<ModelSpec> = listOf(
         ModelSpec(
             id = "gemma-4-e2b-q4",
             kind = ModelKind.TEXT,
             name = "Gemma 4 E2B",
             badge = "Recomendado",
-            description = "Modelo do Google com ótimo domínio do português. Revisa gramática, pontuação e estilo com naturalidade.",
-            repo = "ggml-org/gemma-4-E2B-it-GGUF",
-            revision = "6938c58e698502037401a5f19f6905f2fb2f7dee",
+            description = "O que melhor revisa em português: corrige a gramática e a pontuação sem trocar o que você disse.",
+            repo = GEMMA_REPO,
+            revision = GEMMA_REV,
             fileName = "gemma-4-E2B-it-Q4_0.gguf",
             sizeBytes = 2_841_481_184L,
             sha256 = "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
             license = "Apache 2.0",
             minRamGb = 6,
-            quality = 4,
+            quality = 5,
             speed = 4,
+            companion = ModelSpec(
+                id = "gemma-4-e2b-rascunho",
+                kind = ModelKind.COMPANION,
+                name = "Acelerador do Gemma 4 E2B",
+                badge = "Acelerador",
+                description = "Arquivo pequeno do próprio Google que adivinha as próximas palavras e faz o Gemma escrever mais rápido.",
+                repo = GEMMA_REPO,
+                revision = GEMMA_REV,
+                fileName = "mtp-gemma-4-E2B-it-Q4_0.gguf",
+                sizeBytes = 59_235_872L,
+                sha256 = "718d3a44057924d5840c65a0aeedf7929366adeeda92a2006955ccabaf645ef4",
+                license = "Apache 2.0",
+                minRamGb = 6,
+                quality = 5,
+                speed = 5,
+            ),
         ),
         ModelSpec(
             id = "qwen3.5-4b-q4",
             kind = ModelKind.TEXT,
             name = "Qwen 3.5 4B",
-            badge = "Máxima qualidade",
-            description = "O revisor mais capaz: entende contexto, autocorreções e termos técnicos. Mais lento e exige mais memória.",
+            badge = "Textos técnicos",
+            description = "Bom com termos técnicos e com as ferramentas de escrita. Mais lento e exige mais memória.",
             repo = "unsloth/Qwen3.5-4B-GGUF",
             revision = "e87f176479d0855a907a41277aca2f8ee7a09523",
             fileName = "Qwen3.5-4B-Q4_K_M.gguf",
@@ -130,7 +195,7 @@ object ModelCatalog {
             kind = ModelKind.TEXT,
             name = "Qwen 3.5 2B",
             badge = "Leve e rápido",
-            description = "Compacto e veloz. Ótimo para remover vícios de linguagem e pontuar; revisões mais simples.",
+            description = "Metade do tamanho do Gemma. Pontua e tira vícios de linguagem, mas às vezes muda uma palavra que não devia.",
             repo = "unsloth/Qwen3.5-2B-GGUF",
             revision = "f6d5376be1edb4d416d56da11e5397a961aca8ae",
             fileName = "Qwen3.5-2B-Q4_K_M.gguf",
@@ -146,7 +211,7 @@ object ModelCatalog {
             kind = ModelKind.TEXT,
             name = "Qwen 3.5 0.8B",
             badge = "Para celulares simples",
-            description = "O menor revisor: tira muletas e pontua bem, com correções mais básicas. Roda em aparelhos com pouca memória.",
+            description = "O menor revisor. Faz só o básico e erra mais; vale para aparelhos com pouca memória.",
             repo = "ggml-org/Qwen3.5-0.8B-GGUF",
             revision = "807dfd9a6fadbf703207aac3bfb0b2b3040d077c",
             fileName = "Qwen3.5-0.8B-Q8_0.gguf",
@@ -168,17 +233,20 @@ object ModelCatalog {
     val speechModels: List<ModelSpec> get() = all.filter { it.kind == ModelKind.SPEECH }
     val textModels: List<ModelSpec> get() = all.filter { it.kind == ModelKind.TEXT }
 
-    fun byId(id: String?): ModelSpec? = all.firstOrNull { it.id == id }
+    /** Everything that can be on disk: the models and their companions. */
+    val files: List<ModelSpec> get() = all.flatMap { listOfNotNull(it, it.companion) }
+
+    fun byId(id: String?): ModelSpec? = files.firstOrNull { it.id == id }
 
     fun setRemote(models: List<ModelSpec>) {
-        val builtInIds = builtIn.map { it.id }.toSet()
+        val builtInIds = builtIn.flatMap { listOfNotNull(it.id, it.companion?.id) }.toSet()
         remote = models.filter { it.id !in builtInIds }
     }
 
     /** Newer models that replace one the user already has installed. */
     fun updatesFor(installed: Set<String>): List<Pair<ModelSpec, ModelSpec>> =
         all.filter { it.id !in installed }.flatMap { newer ->
-            newer.supersedes.filter { it in installed }.mapNotNull { oldId -> byId(oldId)?.let { it to newer } }
+            newer.supersedes.firstOrNull { it in installed }?.let { oldId -> byId(oldId)?.let { listOf(it to newer) } }.orEmpty()
         }
 
     /** Picks the best models for the device's memory. */
@@ -186,11 +254,11 @@ object ModelCatalog {
         fun latest(id: String): ModelSpec {
             val base = all.first { it.id == id }
             // Follow "supersedes" links so recommendations move to newer models automatically.
-            return all.firstOrNull { base.id in it.supersedes } ?: base
+            return remote.firstOrNull { base.id in it.supersedes } ?: base
         }
         val speech = when {
-            totalRamGb >= 7.5 -> latest("whisper-large-v3-turbo-q5")
-            totalRamGb >= 3.5 -> latest("whisper-small-q8")
+            totalRamGb >= 3.5 -> latest("parakeet-v3-q8")
+            totalRamGb >= 2.5 -> latest("parakeet-v3-q4")
             else -> latest("whisper-base-q8")
         }
         val text = when {
@@ -272,6 +340,11 @@ object ModelCatalog {
             speed = o.getInt("speed").coerceIn(1, 5),
             supersedes = supersedes,
             builtIn = false,
+            family = when (o.optString("family", "whisper")) {
+                "whisper" -> SpeechFamily.WHISPER
+                "parakeet" -> SpeechFamily.PARAKEET
+                else -> throw IllegalArgumentException("família inválida")
+            },
         )
     }
 }

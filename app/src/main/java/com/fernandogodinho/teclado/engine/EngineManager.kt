@@ -170,10 +170,12 @@ class EngineManager(
 
     private fun vadModelPath(): String {
         val file = File(context.filesDir, "silero-vad.bin")
-        if (!file.isFile || file.length() == 0L) {
-            context.assets.open("models/silero-vad.bin").use { input ->
-                file.outputStream().use { input.copyTo(it) }
-            }
+        val bytes = context.assets.open("models/silero-vad.bin").use { it.readBytes() }
+        if (file.length() != bytes.size.toLong()) {
+            // Written aside and renamed: a copy cut short would leave dictation broken for good.
+            val part = File(context.filesDir, "silero-vad.part")
+            part.writeBytes(bytes)
+            part.renameTo(file)
         }
         return file.absolutePath
     }
@@ -282,6 +284,11 @@ class EngineManager(
     suspend fun releaseAllNow() {
         speechMutex.withLock { releaseSpeechLocked() }
         textMutex.withLock { releaseTextLocked() }
+    }
+
+    /** The text model's files changed: the next use loads them again. */
+    fun reloadText() {
+        if (working.get() == 0) scope.launch { textMutex.withLock { releaseTextLocked() } }
     }
 
     /** Marks the engines as used and (re)schedules automatic unloading. */

@@ -36,7 +36,7 @@ class TecladoApp : Application() {
     lateinit var updates: UpdateChecker
         private set
     /** On-device speed test of the installed models (created on first use). */
-    val benchmark: BenchmarkRunner by lazy { BenchmarkRunner(this, engines, models, appScope) }
+    val benchmark: BenchmarkRunner by lazy { BenchmarkRunner(this, engines, models, settings, appScope) }
     /** Typing on TVs over the local network (created on first use). */
     val tv: TvManager by lazy { TvManager(this, appScope) }
     /** Saved replies and text shortcuts (created on first use). */

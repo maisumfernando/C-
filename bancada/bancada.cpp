@@ -180,8 +180,8 @@ struct Prompts {
         return p;
     }
 
-    static std::string user(const std::string & text, const std::string & vocab) {
-        return (vocab.empty() ? "" : "Vocabulário: " + vocab + "\n") + "<ditado>\n" + text + "\n</ditado>";
+    static std::string user(const std::string & text, const std::string & vocab, const std::string & language) {
+        return (language.empty() ? "" : "Idioma: " + language + "\n") + (vocab.empty() ? "" : "Vocabulário: " + vocab + "\n") + "<ditado>\n" + text + "\n</ditado>";
     }
 
     std::vector<Message> prefix(const std::string & style) const {
@@ -189,7 +189,7 @@ struct Prompts {
         const auto & s = styles.at(style);
         m.push_back({"system", trim(s.first) + "\n\n" + trim(rules) + "\n" + trim(s.second)});
         for (const auto & e : examples) {
-            m.push_back({"user", user(e.at("entrada"), e.count("vocabulario") ? e.at("vocabulario") : "")});
+            m.push_back({"user", user(e.at("entrada"), e.count("vocabulario") ? e.at("vocabulario") : "", e.count("idioma") ? e.at("idioma") : "")});
             m.push_back({"assistant", e.at(style)});
         }
         return m;
@@ -220,7 +220,7 @@ static int run_llm(int argc, char ** argv) {
     while (std::getline(cases, line)) {
         if (line.empty() || line[0] == '#') continue;
         auto f = split(line, '\t');
-        f.resize(4);
+        f.resize(5);
         const auto prefix = prompts.prefix(f[1]);
         t0 = Clock::now();
         const int how = m->warmup(prefix, ++ticket);
@@ -229,7 +229,7 @@ static int run_llm(int argc, char ** argv) {
             printf("instruções %s: %.0f ms (%s)\n", f[1].c_str(), ms(t0), warmed[f[1]] == 3 ? "do disco" : warmed[f[1]] == 1 ? "calculadas" : "?");
         }
         auto conv = prefix;
-        conv.push_back({"user", Prompts::user(f[2], f[3])});
+        conv.push_back({"user", Prompts::user(f[2], f[3], f[4])});
         std::string out;
         bool aborted = false;
         t0 = Clock::now();

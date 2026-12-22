@@ -5,7 +5,6 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 This product includes third-party software and data:
 - whisper.cpp and llama.cpp (ggml-org), MIT License — third_party/
-- KleidiAI (Arm), Apache License 2.0 — fetched at build time by ggml
 - Silero VAD model (ggml conversion), MIT License — app/src/main/assets/models/silero-vad.bin
 - Word frequency lists derived from FrequencyWords by Hermit Dave, CC BY-SA 4.0 — app/src/main/assets/dict/
 - Emoji data derived from Unicode emoji-test.txt, Unicode License v3 — app/src/main/assets/emoji.txt

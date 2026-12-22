@@ -16,18 +16,22 @@ data class PolishResult(
  */
 class TextPolisher(private val engines: EngineManager) {
 
-    /** Long texts are revised in pieces that fit the model's memory. */
+    /**
+     * Revises [raw] line by line: a paragraph the user asked for ("novo parágrafo") is never lost,
+     * and long texts go in pieces that fit the model's memory.
+     */
     suspend fun polish(raw: String, style: PolishStyle, vocabulary: Collection<String>, onPartial: (String) -> Unit): PolishResult {
-        val source = raw.trim()
-        if (source.isEmpty()) return PolishResult("", usedModel = false)
         val done = StringBuilder()
         var usedModel = false
-        chunk(source).forEachIndexed { i, piece ->
-            val prefix = if (i == 0) "" else done.toString() + "\n\n"
-            val r = polishPiece(piece, style, vocabulary) { onPartial(prefix + it) }
-            usedModel = usedModel || r.usedModel
-            done.setLength(0)
-            done.append(prefix).append(r.text)
+        raw.trim().split('\n').forEachIndexed { line, paragraph ->
+            if (line > 0) done.append('\n')
+            if (paragraph.isBlank()) return@forEachIndexed
+            chunk(paragraph.trim()).forEachIndexed { i, piece ->
+                if (i > 0) done.append("\n\n")
+                val r = polishPiece(piece, style, vocabulary) { onPartial(done.toString() + it) }
+                usedModel = usedModel || r.usedModel
+                done.append(r.text)
+            }
         }
         return PolishResult(done.toString().trim(), usedModel)
     }
@@ -36,11 +40,12 @@ class TextPolisher(private val engines: EngineManager) {
     suspend fun polishPiece(piece: String, style: PolishStyle, vocabulary: Collection<String>, onPartial: (String) -> Unit): PolishResult {
         val fallback = { PolishResult(TranscriptCleaner.basicPolish(piece), usedModel = false) }
         if (style == PolishStyle.OFF) return fallback()
+        if (Quick.isAlreadyClean(piece, style)) return PolishResult(piece.trim(), usedModel = false)
         val engine = engines.text() ?: return fallback()
         val streamed = StringBuilder()
         val output = try {
             val inputTokens = engine.countTokens(piece).takeIf { it > 0 } ?: (piece.length / 3)
-            engine.generate(engines.prompts.conversation(style, piece, relevant(vocabulary, piece)), piece, (inputTokens * 2 + 64).coerceAtMost(MAX_OUTPUT_TOKENS)) {
+            engine.generate(engines.prompts.conversation(style, piece, relevant(vocabulary, piece), SpokenForms.foreignLanguage(piece)), piece, (inputTokens * 2 + 64).coerceAtMost(MAX_OUTPUT_TOKENS)) {
                 streamed.append(it)
                 onPartial(TranscriptCleaner.sanitizeModelOutput(streamed.toString()))
             }

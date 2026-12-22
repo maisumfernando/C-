@@ -51,7 +51,9 @@ class SpeechEngine(
     ): Transcript? {
         if (closed || length <= 0) return null
         val seconds = length / SAMPLE_RATE.toDouble()
-        val reduced = if (fast && spec.family == SpeechFamily.WHISPER) reducedAudioContext(seconds) else 0
+        // A shorter audio context makes the small Whisper models faster, but Large v3 Turbo starts
+        // repeating whole sentences with it (18% of wrong words in our measurements).
+        val reduced = if (fast && spec.family == SpeechFamily.WHISPER && !spec.id.contains("large")) reducedAudioContext(seconds) else 0
         val first = run(samples, offset, length, language, prompt, reduced, urgent)
         if (reduced > 0 && first != null && TranscriptCleaner.looksDegenerate(first.text, seconds)) {
             return run(samples, offset, length, language, prompt, 0, urgent)

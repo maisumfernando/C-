@@ -50,7 +50,7 @@ class TextTools(private val engines: EngineManager) {
      * Returns the tool's output, or null when the model is unavailable or its output is unusable.
      * [copiedMessage] is the message the user copied, for tools that answer it.
      */
-    suspend fun apply(tool: WritingTool, text: String, spokenInstruction: String? = null, copiedMessage: String? = null): String? {
+    suspend fun apply(tool: WritingTool, text: String, spokenInstruction: String? = null, copiedMessage: String? = null, onPartial: (String) -> Unit = {}): String? {
         val instruction = when (tool) {
             WritingTool.CUSTOM -> spokenInstruction?.trim()?.take(MAX_INSTRUCTION)?.takeIf { it.isNotEmpty() } ?: return null
             else -> tool.instruction
@@ -67,7 +67,7 @@ class TextTools(private val engines: EngineManager) {
         val messages = listOf(ChatMessage.system(SYSTEM), ChatMessage.user(user))
         val inputTokens = engine.countTokens(text + (copiedMessage ?: "")).takeIf { it > 0 } ?: ((text.length + (copiedMessage?.length ?: 0)) / 3)
         val maxTokens = (inputTokens * 5 / 2 + 200).coerceAtMost(MAX_OUTPUT_TOKENS)
-        val raw = engine.generate(messages, maxTokens) { } ?: return null
+        val raw = engine.generate(messages, if (tool.mode == ToolMode.REWRITE) text else "", maxTokens, onPartial) ?: return null
         val out = TranscriptCleaner.sanitizeModelOutput(raw)
             .replace(OPEN, "").replace(CLOSE, "").replace(MSG_OPEN, "").replace(MSG_CLOSE, "").trim()
         if (out.isEmpty() || TranscriptCleaner.looksDegenerate(out, 0.0)) return null

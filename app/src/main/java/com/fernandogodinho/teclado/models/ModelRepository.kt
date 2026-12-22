@@ -82,9 +82,12 @@ class ModelRepository(private val context: Context) {
         return marker == "${spec.sha256} ${f.length()} ${f.lastModified()}"
     }
 
-    private fun scanInstalled(): Set<String> = ModelCatalog.all.filter { isVerified(it) }.map { it.id }.toSet()
+    private fun scanInstalled(): Set<String> = ModelCatalog.files.filter { isVerified(it) }.map { it.id }.toSet()
 
+    /** Downloads [spec] and, when it has one, the companion that makes it faster. */
     fun download(spec: ModelSpec) {
+        spec.companion?.takeIf { !isInstalled(it) }?.let { download(it) }
+        if (isInstalled(spec)) return
         val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
             .setInputData(workDataOf(ModelDownloadWorker.KEY_MODEL_ID to spec.id))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -96,6 +99,7 @@ class ModelRepository(private val context: Context) {
     }
 
     fun cancel(spec: ModelSpec) {
+        spec.companion?.let { cancel(it) }
         workManager.cancelUniqueWork(uniqueName(spec.id))
     }
 
@@ -104,6 +108,7 @@ class ModelRepository(private val context: Context) {
         file(spec).let { it.setWritable(true); it.delete() }
         partialFile(spec).delete()
         markerFile(spec).delete()
+        spec.companion?.let { delete(it) }
         refresh()
     }
 

@@ -45,15 +45,22 @@ object TranscriptCleaner {
     private val spaces = Regex("[ \\t]+")
     private val spaceBeforePunct = Regex("\\s+([,.;:!?…])")
 
-    fun normalizeKey(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
-        .replace(Regex("[^a-z0-9.\\- ]"), " ")
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    private val combining = Regex("\\p{Mn}+")
+    private val notKey = Regex("[^a-z0-9.\\- ]")
+    private val blanks = Regex("\\s+")
+    private val sentenceEnd = Regex("(?<=[.!?…])\\s+")
 
-    /** Removes annotations and hallucinated sentences from a raw Whisper segment. */
-    fun cleanSegment(text: String): String {
+    fun normalizeKey(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
+        .replace(combining, "").replace(notKey, " ").replace(blanks, " ").trim()
+
+    /**
+     * Removes annotations and hallucinated sentences from a raw segment. Whisper invents subtitle
+     * credits over noise; Parakeet does not, so with [trusted] engines everything said is kept
+     * (people do dictate "obrigado por assistir").
+     */
+    fun cleanSegment(text: String, trusted: Boolean = false): String {
         val t = text.replace(bracketNoise, " ").replace(musicNotes, " ")
+        if (trusted) return tidy(t)
         val kept = splitSentences(t).filter { s ->
             val key = normalizeKey(s).trimEnd('.', ' ', '!')
             key.isNotEmpty() && hallucinations.none { h -> key == h || (h.length > 12 && key.contains(h)) }
@@ -71,14 +78,14 @@ object TranscriptCleaner {
         .trim()
 
     private fun splitSentences(text: String): List<String> =
-        text.split(Regex("(?<=[.!?…])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+        text.split(sentenceEnd).map { it.trim() }.filter { it.isNotEmpty() }
 
     /** Detects outputs typical of a failed decode: loops, absurd character rates, or nothing at all. */
     fun looksDegenerate(text: String, seconds: Double): Boolean {
         val t = text.trim()
         if (t.isEmpty()) return seconds > 2.5
         if (seconds > 0 && t.length / seconds > 32) return true
-        val words = t.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val words = t.lowercase().split(blanks).filter { it.isNotBlank() }
         if (words.size >= 8) {
             // Same word 4+ times in a row, or a short phrase repeated 3+ times consecutively.
             var run = 1
@@ -101,20 +108,30 @@ object TranscriptCleaner {
     // Rule-based polishing (used when no language model is available or as a safety net)
     // -------------------------------------------------------------------------------------
 
-    private val fillerPatterns = listOf(
-        Regex("(?i)(^|[\\s,])(?:é{2,}|ã+h+|ah+n+|hum+|hm+|uhm+|ehm+|eh+|uh+)(?=[\\s,.!?]|$)[,]?"),
-        Regex("(?i),\\s*né\\s*(?=[,.!?]|$)"),
-        Regex("(?i)\\s+né\\s*\\?"),
-        Regex("(?i)(^|[.!?]\\s+)(?:tipo assim|tipo|então|aí|daí)\\s*,\\s*"),
+    private val fillers = listOf(
+        // hesitations
+        Regex("(?iu)(^|[\\s,]+)(?:é{2,}|e{3,}|ã+h*n*|ah+n+|hum+|hm+|uhm+|ehm+|eh+|uh+)(?=[\\s,.!?…]|$),?"),
+        // "né?", ", sabe?", ", entendeu?", ", tá?" at the end of an idea
+        Regex("(?iu),?\\s+(?:né|sabe|entendeu|tá ligado|viu|tá)\\s*\\?"),
+        Regex("(?iu),\\s*(?:né|sabe|tipo assim|tipo|entendeu)\\s*(?=[,.!?])"),
+        Regex("(?iu)\\s+né(?=\\s*(?:[,.!]|$))"),
+        // "É, então, tipo, eu queria…" at the start of a sentence
+        Regex("(?iu)(^|[.!?]\\s+)(?:(?:é|então|tipo|tipo assim|aí|daí|bom|assim|olha)\\s*,\\s*)+"),
     )
-    private val repeatedWord = Regex("(?i)\\b(\\p{L}+)(\\s+\\1\\b)+")
+    private val repeatedWord = Regex("(?iu)(?<![\\p{L}\\d])(\\p{L}+)(?:\\s*,?\\s+\\1(?![\\p{L}\\d]))+")
+    private val meantToRepeat = setOf("muito", "bem", "tão", "não", "sim", "logo", "já", "quase", "ha", "oi", "tchau")
+    private val spoken = listOf("pra" to "para", "pras" to "para as", "pro" to "para o", "pros" to "para os", "tá" to "está", "tô" to "estou", "tava" to "estava", "tavam" to "estavam")
+        .map { (a, b) -> Regex("(?iu)(?<![\\p{L}\\d])$a(?![\\p{L}\\d])") to b }
 
-    fun basicPolish(text: String): String {
-        var t = tidy(text)
-        for (p in fillerPatterns) t = t.replace(p) { m -> if (m.groupValues.size > 1) m.groupValues[1] else "" }
-        t = t.replace(repeatedWord, "$1")
-        t = t.replace(Regex("\\bpra\\b"), "para").replace(Regex("\\bPra\\b"), "Para")
-        t = tidy(t).trim(',', ' ')
+    /** Clean-up by rules alone: instant, and the safety net when the language model is not used. */
+    fun basicPolish(text: String): String = text.split("\n").joinToString("\n") { line -> if (line.isBlank()) "" else polishLine(line) }.trim()
+
+    private fun polishLine(line: String): String {
+        var t = tidy(line)
+        for (p in fillers) t = t.replace(p) { m -> m.groupValues.getOrElse(1) { "" }.replace(",", "") + if (m.value.trimEnd().endsWith("?") && !m.value.contains("né", true)) "." else if (m.value.trimEnd().endsWith("?")) "?" else "" }
+        t = t.replace(repeatedWord) { m -> if (m.groupValues[1].lowercase() in meantToRepeat) m.value else m.groupValues[1] }
+        for ((r, to) in spoken) t = t.replace(r) { m -> if (m.value[0].isUpperCase()) to.replaceFirstChar { it.uppercase() } else to }
+        t = tidy(t).replace(Regex(",\\s*(?=[,.!?])"), "").trim(',', ' ')
         t = capitalizeSentences(t)
         if (t.isNotEmpty() && t.last().isLetterOrDigit()) t += "."
         return t
@@ -128,8 +145,8 @@ object TranscriptCleaner {
             if (capitalizeNext && c.isLetter()) {
                 sb.setCharAt(i, c.uppercaseChar())
                 capitalizeNext = false
-            } else if (c == '.' || c == '!' || c == '?' || c == '\n') {
-                capitalizeNext = true
+            } else if (c == '\n' || (c == '.' || c == '!' || c == '?') && (i + 1 >= sb.length || sb[i + 1].isWhitespace())) {
+                capitalizeNext = true // a dot inside "1.250" or "gmail.com" does not end a sentence
             } else if (!c.isWhitespace() && c != '"' && c != '\'' && c != '(' && c != '¿' && c != '¡') {
                 capitalizeNext = false
             }
@@ -143,7 +160,7 @@ object TranscriptCleaner {
 
     private val thinkBlock = Regex("(?s)<think>.*?</think>")
     private val preambles = Regex(
-        "(?i)^(?:texto revisado|texto corrigido|revis[ãa]o|vers[ãa]o revisada|aqui est[áa][^:\\n]*|segue[^:\\n]*|resposta|revised text|here is[^:\\n]*)\\s*:\\s*\\n?",
+        "(?iu)^(?:texto revisado|texto corrigido|revis[ãa]o|vers[ãa]o revisada|aqui est[áa][^:\\n]*|segue[^:\\n]*|resposta|revised text|here is[^:\\n]*)\\s*:\\s*\\n?",
     )
 
     /** Strips reasoning blocks, echoed tags and preambles from a (possibly partial) model output. */

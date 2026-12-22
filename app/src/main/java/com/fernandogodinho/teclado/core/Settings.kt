@@ -64,7 +64,13 @@ data class AppSettings(
     val polishStyle: PolishStyle = PolishStyle.FORMAL,
     val autoInsert: Boolean = true,
     val fastTranscription: Boolean = true,
-    val keepModelsLoadedMinutes: Int = 5,
+    val keepModelsLoadedMinutes: Int = 15,
+    /** Load the voice model as soon as the keyboard appears, so dictation starts without waiting. */
+    val keepReady: Boolean = true,
+    /** Revise complete stretches in the background while the user is still talking. */
+    val reviseWhileSpeaking: Boolean = true,
+    /** Best number of threads found by the speed test (0 = one per fast core). */
+    val tunedThreads: Int = 0,
     val vocabulary: Set<String> = emptySet(),
     val pauseToTranscribe: Boolean = true,
     // Keyboard
@@ -114,6 +120,9 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val autoInsert = booleanPreferencesKey("auto_insert")
         val fast = booleanPreferencesKey("fast_transcription")
         val keepLoaded = intPreferencesKey("keep_loaded_minutes")
+        val keepReady = booleanPreferencesKey("keep_ready")
+        val reviseWhileSpeaking = booleanPreferencesKey("revise_while_speaking")
+        val tunedThreads = intPreferencesKey("tuned_threads")
         val vocabulary = stringSetPreferencesKey("vocabulary")
         val pauseToTranscribe = booleanPreferencesKey("pause_to_transcribe")
         val theme = stringPreferencesKey("theme")
@@ -162,6 +171,9 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     fun setAutoInsert(v: Boolean) = update { it[K.autoInsert] = v }
     fun setFastTranscription(v: Boolean) = update { it[K.fast] = v }
     fun setKeepLoadedMinutes(v: Int) = update { it[K.keepLoaded] = v }
+    fun setKeepReady(v: Boolean) = update { it[K.keepReady] = v }
+    fun setReviseWhileSpeaking(v: Boolean) = update { it[K.reviseWhileSpeaking] = v }
+    fun setTunedThreads(v: Int) = update { it[K.tunedThreads] = v.coerceIn(0, 12) }
     fun setPauseToTranscribe(v: Boolean) = update { it[K.pauseToTranscribe] = v }
     fun setTheme(v: ThemeMode) = update { it[K.theme] = v.name }
     fun setKeyboardTheme(v: KeyboardThemeId) = update { it[K.keyboardTheme] = v.name }
@@ -208,6 +220,9 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             autoInsert = this[K.autoInsert] ?: d.autoInsert,
             fastTranscription = this[K.fast] ?: d.fastTranscription,
             keepModelsLoadedMinutes = this[K.keepLoaded] ?: d.keepModelsLoadedMinutes,
+            keepReady = this[K.keepReady] ?: d.keepReady,
+            reviseWhileSpeaking = this[K.reviseWhileSpeaking] ?: d.reviseWhileSpeaking,
+            tunedThreads = this[K.tunedThreads] ?: d.tunedThreads,
             vocabulary = this[K.vocabulary] ?: d.vocabulary,
             pauseToTranscribe = this[K.pauseToTranscribe] ?: d.pauseToTranscribe,
             theme = enumOr(this[K.theme], d.theme),

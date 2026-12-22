@@ -10,11 +10,8 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # SME) and the best one for the phone is picked at runtime, so the same APK is both compatible with
 # older phones and fully optimised on flagships. OpenMP is off on purpose: our own thread pool
 # (core/cpu.cpp) keeps the work on the fast cores and avoids a second thread runtime.
-if (ANDROID_ABI STREQUAL "arm64-v8a")
-    set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
-else()
-    set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
-endif()
+# KleidiAI is off because ggml's own kernels were as fast or faster in every measurement.
+set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 
 include(${CMAKE_CURRENT_LIST_DIR}/motor.cmake)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# O que a bancada mede. Uso: roteiro.sh voz | gemma | outros
+# O que a bancada mede. Uso: roteiro.sh voz | gemma | ritmo | outros | final
 set -uo pipefail
 B=$PWD/build/bancada; HF=https://huggingface.co; mkdir -p m cache; T=4
 baixar() { [ -s "m/$3" ] || curl -fsSL --retry 3 -o "m/$3" "$HF/$1/resolve/main/$2"; ls -la "m/$3" | awk '{print "arquivo",$NF,$5}'; }
@@ -49,6 +49,17 @@ ritmo)
     b-$k/bin/llama-bench -m m/g4.gguf -t 4 -pg 1024,32 -p 0 -n 0 -ub 256 -fa 0,1 -r 1 2>/dev/null | grep -E "pp"
   done
   grep -iE "sve|i8mm|dotprod" b-ON/CMakeCache.txt | head
+  ;;
+final)
+  # O que o app faz de verdade: regras exatas, instruções atuais, cópia + acelerador.
+  C=bancada/casos-escritos.tsv
+  baixar ggml-org/gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_0.gguf g4.gguf
+  baixar ggml-org/gemma-4-E2B-it-GGUF mtp-gemma-4-E2B-it-Q4_0.gguf mtp.gguf
+  "$B" llm m/g4.gguf m/mtp.gguf $T $P $C cache tudo
+  "$B" llm m/g4.gguf m/mtp.gguf $T $P $C cache tudo quieto
+  "$B" llm m/g4.gguf - $T $P $C cache semmtp quieto
+  printf '%s\t%s\n' app/src/main/assets/benchmark/alienista.wav "as crônicas da vila de itaguaí dizem que em tempos remotos vivera ali um certo médico o doutor simão bacamarte filho da nobreza da terra e o maior dos médicos do brasil de portugal e das espanhas" > lista.tsv
+  for q in q8_0 q4_0; do baixar ggml-org/parakeet-GGUF ggml-parakeet-tdt-0.6b-v3-$q.bin pk-$q.bin; "$B" asr parakeet m/pk-$q.bin $T lista.tsv; "$B" asr parakeet m/pk-$q.bin $T lista.tsv; done
   ;;
 outros)
   baixar unsloth/Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_0.gguf q2.gguf; "$B" llm m/q2.gguf - $T $P $C cache simples quieto; "$B" llm m/q2.gguf - $T $P $C cache tudo
